@@ -1,0 +1,2372 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>星際聖誕 · 3D 星空與粒子聖誕樹</title>
+    <!-- 引入 Tailwind CSS 以建構極簡毛玻璃介面 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Three.js 核心函式庫 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- 引入 Tone.js 實現空靈聖誕八音盒即時音訊合成 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- 引入 Google Fonts Noto Sans TC, Inter & Great Vibes / Cinzel -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Great+Vibes&family=Inter:wght@300;400;500;600&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #03050a;
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            color: #f8fafc;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            cursor: grab;
+        }
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+
+        /* 自訂滑桿樣式 - 極簡發光質感 */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 999px;
+            outline: none;
+            transition: background 0.2s;
+        }
+        input[type="range"]:hover {
+            background: rgba(255, 255, 255, 0.25);
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #ffffff;
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.8), 0 0 20px rgba(250, 204, 21, 0.5);
+            cursor: pointer;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+            box-shadow: 0 0 14px rgba(255, 255, 255, 1), 0 0 24px rgba(250, 204, 21, 0.8);
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 14px;
+            height: 14px;
+            border: none;
+            border-radius: 50%;
+            background: #ffffff;
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.8);
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+
+        /* 毛玻璃質感面板 */
+        .glass-panel {
+            background: rgba(10, 15, 28, 0.55);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.7), inset 0 1px 0 0 rgba(255, 255, 255, 0.1);
+        }
+
+        /* 平滑轉場動畫 */
+        .hud-transition {
+            transition: opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.4s;
+        }
+        .hud-hidden {
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(8px) scale(0.97);
+            visibility: hidden;
+        }
+
+        /* 呼吸微光點 */
+        @keyframes pulse-glow {
+            0%, 100% { opacity: 0.6; transform: scale(1); }
+            50% { opacity: 1; transform: scale(1.15); }
+        }
+        .animate-pulse-glow {
+            animation: pulse-glow 3s infinite ease-in-out;
+        }
+
+        /* Merry Christmas 浪漫流光字體與光暈 */
+        .font-script-greeting {
+            font-family: 'Great Vibes', 'Cinzel', cursive;
+        }
+        .merry-christmas-glow {
+            background: linear-gradient(135deg, #fffbeb 0%, #fde047 35%, #f59e0b 65%, #fef3c7 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            filter: drop-shadow(0 0 14px rgba(250, 204, 21, 0.45)) drop-shadow(0 2px 10px rgba(0, 0, 0, 0.7));
+            animation: greeting-float 5s ease-in-out infinite;
+        }
+        @keyframes greeting-float {
+            0%, 100% { transform: translateY(0px); filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.4)) drop-shadow(0 2px 10px rgba(0, 0, 0, 0.7)); }
+            50% { transform: translateY(-3px); filter: drop-shadow(0 0 20px rgba(253, 224, 71, 0.7)) drop-shadow(0 2px 12px rgba(0, 0, 0, 0.7)); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D 畫布容器 -->
+    <div id="canvas-container"></div>
+
+    <!-- 底部水平置中優雅 Merry Christmas 祝福字樣（不遮擋聖誕樹本體，隨純淨模式自動隱藏） -->
+    <div id="merry-christmas-banner" class="fixed bottom-5 sm:bottom-6 inset-x-0 z-10 pointer-events-none flex justify-center items-center hud-transition px-4">
+        <div class="flex flex-col items-center text-center">
+            <h2 class="font-script-greeting merry-christmas-glow text-2xl sm:text-3xl md:text-4xl tracking-wide leading-tight select-none">
+                Merry Christmas
+            </h2>
+            <div class="flex items-center justify-center gap-2.5 mt-0.5 opacity-75">
+                <span class="h-[1px] w-6 sm:w-10 bg-gradient-to-r from-transparent to-amber-200/70"></span>
+                <span class="text-[9px] sm:text-[10px] tracking-[0.3em] text-amber-100/80 uppercase font-light">Wishing You Starlight & Joy</span>
+                <span class="h-[1px] w-6 sm:w-10 bg-gradient-to-l from-transparent to-amber-200/70"></span>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- 若瀏覽器阻擋自動播放時的極簡音效啟動提示（音樂啟動後自動消失） -->
+    <button id="audio-unlock-pill" class="hidden fixed top-5 left-1/2 -translate-x-1/2 z-20 glass-panel px-3.5 py-1.5 rounded-full flex items-center gap-2 text-[11px] text-amber-200 hover:bg-white/15 transition-all cursor-pointer shadow-lg">
+        <span class="w-1.5 h-1.5 rounded-full bg-amber-300 animate-ping"></span>
+        <span>點擊畫面開啟聖誕音樂</span>
+    </button>
+
+    <!-- 右上角快捷功能列（音樂 / 純淨模式 / 全螢幕 / 展開控制面板） -->
+    <div class="fixed top-4 right-4 sm:top-5 sm:right-6 z-20 flex items-center gap-2">
+        <!-- 聖誕八音盒音樂開關按鈕 -->
+        <button id="btn-music-toggle" title="開啟 / 關閉聖誕音樂" class="glass-panel p-2.5 rounded-full text-slate-200/80 hover:text-white hover:bg-white/10 transition-all active:scale-95 hud-transition relative">
+            <svg id="icon-music-off" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 3l18 18" />
+            </svg>
+            <svg id="icon-music-on" class="w-4 h-4 hidden text-amber-300" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 9l10.5-3m0 6.553v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 11-.99-3.467l2.31-.66a2.25 2.25 0 001.632-2.163zm0 0V2.25L9 5.25v10.303m0 0v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 01-.99-3.467l2.31-.66A2.25 2.25 0 009 15.553z" />
+            </svg>
+        </button>
+
+        <!-- 純淨模式（隱藏所有 UI）按鈕 -->
+        <button id="btn-zen-mode" title="純淨模式 (隱藏介面)" class="glass-panel p-2.5 rounded-full text-slate-200/80 hover:text-white hover:bg-white/10 transition-all active:scale-95">
+            <svg id="icon-eye-open" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <svg id="icon-eye-closed" class="w-4 h-4 hidden text-amber-300" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
+            </svg>
+        </button>
+
+        <!-- 全螢幕切換按鈕 -->
+        <button id="btn-fullscreen" title="切換全螢幕" class="glass-panel p-2.5 rounded-full text-slate-200/80 hover:text-white hover:bg-white/10 transition-all active:scale-95 hud-transition">
+            <svg id="icon-expand" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+            </svg>
+            <svg id="icon-compress" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25" />
+            </svg>
+        </button>
+
+        <!-- 控制面板收合/展開按鈕 -->
+        <button id="btn-toggle-panel" title="控制設定" class="glass-panel px-3.5 py-2 rounded-full flex items-center gap-2 text-xs font-medium text-slate-100 hover:bg-white/10 transition-all active:scale-95 hud-transition">
+            <svg class="w-4 h-4 text-amber-300" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
+            </svg>
+            <span id="toggle-panel-text">控制台</span>
+        </button>
+    </div>
+
+    <!-- 極簡毛玻璃懸浮控制面板（預設收合，點擊開啟，不遮擋沉浸視野） -->
+    <aside id="control-panel" class="fixed top-16 right-4 sm:right-6 z-20 w-[calc(100vw-2rem)] max-w-[310px] glass-panel rounded-2xl p-5 hud-transition hud-hidden">
+        
+        <!-- 區塊 1：星空與飛行控制 -->
+        <div class="space-y-4">
+            <div class="flex items-center justify-between border-b border-white/10 pb-2">
+                <span class="text-xs font-semibold tracking-wider text-amber-200/90 uppercase flex items-center gap-1.5">
+                    <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+                    深空飛行參數
+                </span>
+                <button id="btn-reset" class="text-[11px] text-slate-400 hover:text-white transition-colors">重置預設</button>
+            </div>
+
+            <!-- 飛行速度 -->
+            <div>
+                <div class="flex justify-between text-xs mb-1.5">
+                    <span class="text-slate-300">飛行速度</span>
+                    <span id="val-speed" class="font-mono text-amber-300">1.2x</span>
+                </div>
+                <input type="range" id="slider-speed" min="0" max="5" step="0.1" value="1.2">
+            </div>
+
+            <!-- 星空密度 -->
+            <div>
+                <div class="flex justify-between text-xs mb-1.5">
+                    <span class="text-slate-300">星空密度</span>
+                    <span id="val-density" class="font-mono text-sky-300">100%</span>
+                </div>
+                <input type="range" id="slider-density" min="0.15" max="1" step="0.05" value="1">
+            </div>
+
+            <!-- 飄雪強度 -->
+            <div>
+                <div class="flex justify-between text-xs mb-1.5">
+                    <span class="text-slate-300">飄雪強度</span>
+                    <span id="val-snow" class="font-mono text-cyan-200">100%</span>
+                </div>
+                <input type="range" id="slider-snow" min="0" max="1" step="0.05" value="1">
+            </div>
+
+            <!-- 八音盒音量 -->
+            <div>
+                <div class="flex justify-between text-xs mb-1.5">
+                    <span class="text-slate-300">八音盒音量</span>
+                    <span id="val-volume" class="font-mono text-amber-200">70%</span>
+                </div>
+                <input type="range" id="slider-volume" min="0" max="1" step="0.05" value="0.7">
+            </div>
+
+            <!-- 粒子東京灣背景開關 -->
+            <div class="flex items-center justify-between pt-1">
+                <span class="text-xs text-slate-300">粒子東京灣夜景</span>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="toggle-tokyo-bay" class="sr-only peer" checked>
+                    <div class="w-9 h-5 bg-white/15 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-sky-500/80"></div>
+                </label>
+            </div>
+        </div>
+
+        <!-- 區塊 2：3D 粒子聖誕樹設定 -->
+        <div class="mt-5 pt-4 border-t border-white/10 space-y-4">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold tracking-wider text-emerald-300/90 uppercase flex items-center gap-1.5">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3l-6 7h3l-4 6h4l-5 6h16l-5-6h4l-4-6h3l-6-7z"/></svg>
+                    3D 粒子聖誕樹
+                </span>
+                
+                <!-- 顯示 / 隱藏聖誕樹開關 -->
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="toggle-tree" class="sr-only peer" checked>
+                    <div class="w-9 h-5 bg-white/15 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500/80"></div>
+                </label>
+            </div>
+
+            <div id="tree-controls-group" class="space-y-3.5 transition-opacity duration-300">
+                <!-- 聖誕樹自轉速度 -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1.5">
+                        <span class="text-slate-300">自轉速度</span>
+                        <span id="val-tree-rot" class="font-mono text-emerald-300">1.0x</span>
+                    </div>
+                    <input type="range" id="slider-tree-rot" min="0" max="3" step="0.1" value="1.0">
+                </div>
+
+                <!-- 粒子輝光強度 -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1.5">
+                        <span class="text-slate-300">粒子輝光</span>
+                        <span id="val-tree-glow" class="font-mono text-amber-200">1.3x</span>
+                    </div>
+                    <input type="range" id="slider-tree-glow" min="0.3" max="2.0" step="0.1" value="1.3">
+                </div>
+
+                <!-- 快捷視角按鈕 -->
+                <div class="pt-1">
+                    <button id="btn-orbit-mode" class="w-full px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-[11px] font-medium text-slate-100 transition-all flex items-center justify-center gap-1.5 active:scale-95">
+                        <span id="orbit-dot" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+                        <span id="orbit-text">自動環繞觀察</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- 底部微弱操作提示膠囊（自動淡出） -->
+    <div id="bottom-toast" class="fixed bottom-16 left-1/2 -translate-x-1/2 z-10 pointer-events-none opacity-0 transition-opacity duration-500">
+        <div class="glass-panel px-4 py-1.5 rounded-full text-xs text-slate-200 tracking-wide">
+            提示訊息
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 星際聖誕 (Cosmic Noel) - 3D 星空與 3D 粒子聖誕樹互動引擎
+         * 技術架構：Three.js + Custom GLSL Vertex/Fragment Shaders + Damped Inertia
+         * ============================================================================
+         */
+
+        // 全域狀態配置
+        const CONFIG = {
+            starCount: 7500,          // 最大星星總數（純淨閃爍圓形星點）
+            starFieldRadius: 320,     // 星空包圍盒半徑
+            starFieldDepth: 650,      // 星空縱深範圍
+            flightSpeed: 1.2,         // 飛行速度倍率
+            starDensity: 1.0,         // 星空顯示比例 (0.15 ~ 1.0)
+            snowCount: 6800,          // 全場景 3D 飄雪粒子總數（增加雪量）
+            snowIntensity: 1.0,       // 飄雪密度強度 (0 ~ 1.0)
+            showTree: true,           // 是否顯示聖誕樹
+            showTokyoBay: true,       // 是否顯示粒子東京灣背景
+            treeRotSpeed: 1.0,        // 聖誕樹自轉速度
+            treeGlow: 1.3,            // 粒子輝光強度
+            autoOrbit: true,         // 是否自動環繞觀察
+            zenMode: false,           // 是否隱藏 UI
+            musicPlaying: false,      // 音樂是否正在播放
+            musicUserPaused: false    // 使用者是否手動暫停
+        };
+
+        // Three.js 核心變數
+        let scene, camera, renderer, clock;
+        let starPoints, starGeometry, starMaterial, starPositions;
+        let globalSnowPoints, globalSnowGeometry, globalSnowMaterial;
+        let snowPositions, snowVelocities, snowPhases;
+        let treeGroup, treePoints, treeMaterial;
+        let giftsPoints, giftsMaterial;
+        let starTopperGroup, starTopperPoints, starTopperHalo, starTopperMaterial;
+        let ambientDustPoints, ambientDustMaterial;
+        let tokyoBayGroup, tokyoBayMaterial;
+
+        // Tone.js 聖誕八音盒音訊合成器變數
+        let musicSynth = null;
+        let padSynth = null;
+        let musicPart = null;
+        let musicVolumeNode = null;
+        let audioInitialized = false;
+
+        // 慣性阻尼相機與滑鼠互動狀態
+        const cameraState = {
+            targetYaw: 0,
+            targetPitch: 0.08,
+            targetDistance: 28,
+            currentYaw: 0,
+            currentPitch: 0.08,
+            currentDistance: 28,
+            velocityYaw: 0,
+            velocityPitch: 0,
+            isDragging: false,
+            prevX: 0,
+            prevY: 0,
+            mouseNormX: 0,
+            mouseNormY: 0,
+            minDistance: 10,
+            maxDistance: 72,
+            pinchStartDist: 0,
+            pinchStartZoom: 28
+        };
+
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2(-99, -99);
+        const treeHoverPoint = new THREE.Vector3(0, 999, 0);
+
+        /**
+         * 初始化 Three.js 場景、相機、渲染器與各個 3D 粒子圖層
+         */
+        function init() {
+            const container = document.getElementById('canvas-container');
+            clock = new THREE.Clock();
+
+            // 1. 建立深空背景場景與指數霧氣
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x03050a);
+            scene.fog = new THREE.FogExp2(0x03050a, 0.0022);
+
+            // 2. 建立透視相機
+            camera = new THREE.PerspectiveCamera(
+                52,
+                window.innerWidth / window.innerHeight,
+                0.1,
+                1000
+            );
+            camera.position.set(0, 3.0, cameraState.currentDistance);
+
+            // 3. 建立 WebGL 渲染器
+            renderer = new THREE.WebGLRenderer({
+                antialias: true,
+                powerPreference: 'high-performance'
+            });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            // 4. 建構各個視覺圖層
+            createTokyoBayParticles();     // 背景 3D 粒子東京灣夜景（彩虹大橋、東京鐵塔、港灣天際線與水面倒影）
+            createStarfield();             // 純淨閃爍 3D 星空（無星痕）
+            createGlobalSnowfall();        // 全場景柔和 3D 飄雪系統
+            createParticleChristmasTree(); // 3D 粒子聖誕樹、禮物盒與樹頂黃色五角星
+            createAmbientStardust();       // 圍繞聖誕樹上升的金色星塵
+
+            // 5. 綁定滑鼠/觸控互動與 UI 控制面板
+            setupInteractionEvents(container);
+            setupUIEvents();
+
+            // 6. 預先排程聖誕八音盒並嘗試自動播放
+            autoStartChristmasMusic();
+
+            // 7. 啟動 60fps 動畫迴圈
+            animate();
+        }
+
+        /**
+         * 產生徑向漸層光暈貼圖（供樹頂五角星光暈精靈使用）
+         */
+        function createGlowTexture(innerColor, outerColor) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+            grad.addColorStop(0, innerColor);
+            grad.addColorStop(0.45, outerColor);
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 128, 128);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        /**
+         * 初始化 Tone.js 空靈聖誕八音盒（完整版《We Wish You a Merry Christmas》）
+         */
+        function initChristmasAudio() {
+            if (audioInitialized || typeof Tone == 'undefined') return;
+            audioInitialized = true;
+
+            musicVolumeNode = new Tone.Volume(-6).toDestination();
+
+            const reverb = new Tone.Reverb({
+                decay: 3.4,
+                wet: 0.42
+            }).connect(musicVolumeNode);
+
+            // 晶瑩八音盒主旋律合成器
+            musicSynth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: 'sine' },
+                envelope: {
+                    attack: 0.008,
+                    decay: 0.9,
+                    sustain: 0.08,
+                    release: 1.4
+                }
+            }).connect(reverb);
+
+            // 柔和暖音墊和弦伴奏
+            padSynth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: 'triangle' },
+                envelope: {
+                    attack: 0.35,
+                    decay: 0.8,
+                    sustain: 0.45,
+                    release: 1.8
+                }
+            }).connect(reverb);
+            padSynth.volume.value = -12;
+
+            // 完整版《We Wish You a Merry Christmas》(3/4 拍，全曲 24 小節循環)
+            const melodyEvents = [
+                // 前奏起拍
+                { time: '0:2:0', note: 'C4', dur: '4n', chord: ['F3', 'A3', 'C4'] },
+
+                // 第 1 樂句：We wish you a Merry Christmas
+                { time: '1:0:0', note: 'F4', dur: '4n', chord: ['F3', 'A3', 'C4'] },
+                { time: '1:1:0', note: 'F4', dur: '8n' },
+                { time: '1:1:2', note: 'G4', dur: '8n' },
+                { time: '1:2:0', note: 'F4', dur: '8n' },
+                { time: '1:2:2', note: 'E4', dur: '8n' },
+
+                { time: '2:0:0', note: 'D4', dur: '4n', chord: ['D3', 'F3', 'Bb3'] },
+                { time: '2:1:0', note: 'D4', dur: '4n' },
+                { time: '2:2:0', note: 'D4', dur: '4n' },
+
+                // 第 2 樂句：We wish you a Merry Christmas
+                { time: '3:0:0', note: 'G4', dur: '4n', chord: ['G3', 'Bb3', 'D4'] },
+                { time: '3:1:0', note: 'G4', dur: '8n' },
+                { time: '3:1:2', note: 'A4', dur: '8n' },
+                { time: '3:2:0', note: 'G4', dur: '8n' },
+                { time: '3:2:2', note: 'F4', dur: '8n' },
+
+                { time: '4:0:0', note: 'E4', dur: '4n', chord: ['C3', 'G3', 'C4'] },
+                { time: '4:1:0', note: 'C4', dur: '4n' },
+                { time: '4:2:0', note: 'C4', dur: '4n' },
+
+                // 第 3 樂句：We wish you a Merry Christmas
+                { time: '5:0:0', note: 'A4', dur: '4n', chord: ['A3', 'C4', 'F4'] },
+                { time: '5:1:0', note: 'A4', dur: '8n' },
+                { time: '5:1:2', note: 'Bb4', dur: '8n' },
+                { time: '5:2:0', note: 'A4', dur: '8n' },
+                { time: '5:2:2', note: 'G4', dur: '8n' },
+
+                { time: '6:0:0', note: 'F4', dur: '4n', chord: ['D3', 'F3', 'A3'] },
+                { time: '6:1:0', note: 'D4', dur: '4n' },
+                { time: '6:2:0', note: 'C4', dur: '8n' },
+                { time: '6:2:2', note: 'C4', dur: '8n' },
+
+                // 第 4 樂句：And a Happy New Year
+                { time: '7:0:0', note: 'D4', dur: '4n', chord: ['G3', 'Bb3', 'D4'] },
+                { time: '7:1:0', note: 'G4', dur: '4n' },
+                { time: '7:2:0', note: 'E4', dur: '4n', chord: ['C3', 'G3', 'Bb3'] },
+
+                { time: '8:0:0', note: 'F4', dur: '2n', chord: ['F3', 'A3', 'C4'] },
+                { time: '8:2:0', note: 'C4', dur: '4n' },
+
+                // 副歌第 1 句：Good tidings we bring
+                { time: '9:0:0', note: 'F4', dur: '4n', chord: ['F3', 'A3', 'C4'] },
+                { time: '9:1:0', note: 'F4', dur: '4n' },
+                { time: '9:2:0', note: 'F4', dur: '4n' },
+
+                { time: '10:0:0', note: 'E4', dur: '2n', chord: ['C3', 'G3', 'C4'] },
+                { time: '10:2:0', note: 'E4', dur: '4n' },
+
+                // 副歌第 2 句：To you and your kin
+                { time: '11:0:0', note: 'F4', dur: '4n', chord: ['D3', 'F3', 'A3'] },
+                { time: '11:1:0', note: 'E4', dur: '4n' },
+                { time: '11:2:0', note: 'D4', dur: '4n' },
+
+                { time: '12:0:0', note: 'C4', dur: '2n', chord: ['A2', 'E3', 'A3'] },
+                { time: '12:2:0', note: 'G4', dur: '4n' },
+
+                // 副歌第 3 句：Good tidings for Christmas
+                { time: '13:0:0', note: 'A4', dur: '4n', chord: ['F3', 'A3', 'C4'] },
+                { time: '13:1:0', note: 'G4', dur: '8n' },
+                { time: '13:1:2', note: 'G4', dur: '8n' },
+                { time: '13:2:0', note: 'F4', dur: '8n' },
+                { time: '13:2:2', note: 'F4', dur: '8n' },
+
+                { time: '14:0:0', note: 'C5', dur: '4n', chord: ['C3', 'G3', 'Bb3'] },
+                { time: '14:1:0', note: 'C4', dur: '4n' },
+                { time: '14:2:0', note: 'C4', dur: '8n' },
+                { time: '14:2:2', note: 'C4', dur: '8n' },
+
+                // 副歌第 4 句：And a Happy New Year
+                { time: '15:0:0', note: 'D4', dur: '4n', chord: ['G3', 'Bb3', 'D4'] },
+                { time: '15:1:0', note: 'G4', dur: '4n' },
+                { time: '15:2:0', note: 'E4', dur: '4n', chord: ['C3', 'G3', 'Bb3'] },
+
+                { time: '16:0:0', note: 'F4', dur: '2n', chord: ['F3', 'A3', 'C4'] },
+                { time: '16:2:0', note: 'C4', dur: '4n' },
+
+                // 再現終止樂段：We wish you a Merry Christmas
+                { time: '17:0:0', note: 'F4', dur: '4n', chord: ['F3', 'A3', 'C4'] },
+                { time: '17:1:0', note: 'F4', dur: '8n' },
+                { time: '17:1:2', note: 'G4', dur: '8n' },
+                { time: '17:2:0', note: 'F4', dur: '8n' },
+                { time: '17:2:2', note: 'E4', dur: '8n' },
+
+                { time: '18:0:0', note: 'D4', dur: '4n', chord: ['D3', 'F3', 'Bb3'] },
+                { time: '18:1:0', note: 'D4', dur: '4n' },
+                { time: '18:2:0', note: 'D4', dur: '4n' },
+
+                { time: '19:0:0', note: 'G4', dur: '4n', chord: ['G3', 'Bb3', 'D4'] },
+                { time: '19:1:0', note: 'G4', dur: '8n' },
+                { time: '19:1:2', note: 'A4', dur: '8n' },
+                { time: '19:2:0', note: 'G4', dur: '8n' },
+                { time: '19:2:2', note: 'F4', dur: '8n' },
+
+                { time: '20:0:0', note: 'E4', dur: '4n', chord: ['C3', 'G3', 'C4'] },
+                { time: '20:1:0', note: 'C4', dur: '4n' },
+                { time: '20:2:0', note: 'C4', dur: '4n' },
+
+                { time: '21:0:0', note: 'A4', dur: '4n', chord: ['A3', 'C4', 'F4'] },
+                { time: '21:1:0', note: 'A4', dur: '8n' },
+                { time: '21:1:2', note: 'Bb4', dur: '8n' },
+                { time: '21:2:0', note: 'A4', dur: '8n' },
+                { time: '21:2:2', note: 'G4', dur: '8n' },
+
+                { time: '22:0:0', note: 'F4', dur: '4n', chord: ['D3', 'F3', 'A3'] },
+                { time: '22:1:0', note: 'D4', dur: '4n' },
+                { time: '22:2:0', note: 'C4', dur: '8n' },
+                { time: '22:2:2', note: 'C4', dur: '8n' },
+
+                { time: '23:0:0', note: 'D4', dur: '4n', chord: ['G3', 'Bb3', 'D4'] },
+                { time: '23:1:0', note: 'G4', dur: '4n' },
+                { time: '23:2:0', note: 'E4', dur: '4n', chord: ['C3', 'G3', 'Bb3'] },
+
+                { time: '24:0:0', note: 'F4', dur: '2n.', chord: ['F3', 'A3', 'C4', 'F4'] }
+            ];
+
+            Tone.Transport.timeSignature = [3, 4];
+            Tone.Transport.bpm.value = 114;
+
+            musicPart = new Tone.Part((time, ev) => {
+                if (musicSynth) {
+                    musicSynth.triggerAttackRelease(ev.note, ev.dur, time, 0.78);
+                }
+                if (ev.chord && padSynth) {
+                    padSynth.triggerAttackRelease(ev.chord, '2n.', time, 0.35);
+                }
+            }, melodyEvents);
+
+            musicPart.loop = true;
+            musicPart.loopStart = '0:2:0';
+            musicPart.loopEnd = '25:0:0';
+        }
+
+        /**
+         * 更新八音盒音樂按鈕與解鎖提示 UI 狀態
+         */
+        function updateMusicUI(isPlaying) {
+            CONFIG.musicPlaying = isPlaying;
+            const iconOff = document.getElementById('icon-music-off');
+            const iconOn = document.getElementById('icon-music-on');
+            const unlockPill = document.getElementById('audio-unlock-pill');
+
+            if (iconOff && iconOn) {
+                iconOff.classList.toggle('hidden', isPlaying);
+                iconOn.classList.toggle('hidden', !isPlaying);
+            }
+            if (unlockPill && isPlaying) {
+                unlockPill.classList.add('hidden');
+            }
+        }
+
+        /**
+         * 切換播放或暫停聖誕八音盒音樂
+         */
+        async function toggleChristmasMusic(forcePlay = null) {
+            if (typeof Tone == 'undefined') return;
+            initChristmasAudio();
+
+            const shouldPlay = forcePlay !== null ? forcePlay : !CONFIG.musicPlaying;
+            if (shouldPlay) {
+                CONFIG.musicUserPaused = false;
+                await Tone.start();
+                if (musicPart && musicPart.state !== 'started') {
+                    musicPart.start(0);
+                }
+                if (Tone.Transport.state !== 'started') {
+                    Tone.Transport.start();
+                }
+                updateMusicUI(true);
+            } else {
+                CONFIG.musicUserPaused = true;
+                Tone.Transport.pause();
+                updateMusicUI(false);
+            }
+        }
+
+        /**
+         * 更新音樂主音量
+         */
+        function updateMusicVolume(normVal) {
+            if (!musicVolumeNode) return;
+            if (normVal <= 0.001) {
+                musicVolumeNode.mute = true;
+            } else {
+                musicVolumeNode.mute = false;
+                // 將 0~1 線性值對數映射為分貝 (-36dB ~ +2dB)
+                const db = -36 + normVal * 38;
+                musicVolumeNode.volume.rampTo(db, 0.1);
+            }
+        }
+
+        /**
+         * 頁面載入時嘗試自動啟動聖誕八音盒，並在受瀏覽器限制時於首次互動無縫喚醒
+         */
+        async function autoStartChristmasMusic() {
+            if (typeof Tone == 'undefined') return;
+            initChristmasAudio();
+
+            const tryUnlockAndPlay = async () => {
+                if (CONFIG.musicUserPaused || CONFIG.musicPlaying) return;
+                try {
+                    await Tone.start();
+                    if (Tone.context.state == 'running') {
+                        if (musicPart && musicPart.state !== 'started') {
+                            musicPart.start(0);
+                        }
+                        if (Tone.Transport.state !== 'started') {
+                            Tone.Transport.start();
+                        }
+                        updateMusicUI(true);
+                        cleanupUnlockListeners();
+                    }
+                } catch (_) {
+                    // 等待下一次使用者互動
+                }
+            };
+
+            const unlockEvents = ['pointerdown', 'pointermove', 'touchstart', 'wheel', 'keydown'];
+            const cleanupUnlockListeners = () => {
+                unlockEvents.forEach(evt => window.removeEventListener(evt, tryUnlockAndPlay));
+            };
+
+            unlockEvents.forEach(evt => window.addEventListener(evt, tryUnlockAndPlay, { passive: true }));
+
+            const unlockPill = document.getElementById('audio-unlock-pill');
+            if (unlockPill) {
+                unlockPill.addEventListener('click', () => toggleChristmasMusic(true));
+            }
+
+            // 立即嘗試啟動
+            await tryUnlockAndPlay();
+
+            // 若瀏覽器仍處於 suspended 狀態，顯示極簡提示膠囊
+            if (!CONFIG.musicPlaying && unlockPill) {
+                unlockPill.classList.remove('hidden');
+            }
+        }
+
+        /**
+         * 建立 360° 全景環繞 3D 粒子東京灣夜景（彩虹大橋、東京鐵塔、台場摩天輪、港灣 360° 天際線與環形波光海面）
+         */
+        function createTokyoBayParticles() {
+            tokyoBayGroup = new THREE.Group();
+            // 海平面基準高度對齊聖誕樹底座，以原點 (0,0,0) 為中心 360° 環繞
+            tokyoBayGroup.position.set(0, -10.8, 0);
+
+            const positions = [];
+            const colors = [];
+            const sizes = [];
+            const phases = [];
+            const types = []; // 0: 建築/橋樑燈光, 1: 東京鐵塔暖紅燈, 2: 海面波光倒影, 3: 彩虹大橋主纜光珠
+
+            // 輔助函數：新增單顆東京灣粒子
+            const addBayParticle = (x, y, z, color, size, type = 0) => {
+                positions.push(x, y, z);
+                colors.push(color.r, color.g, color.b);
+                sizes.push(size);
+                phases.push(Math.random() * Math.PI * 2);
+                types.push(type);
+            };
+
+            // 輔助函數：將極座標 (方位角 theta, 半徑 radius, 高度 y) 轉換為 3D 環繞座標
+            // theta = 0 為正後方 (-Z)，順時針環繞 360° (2 * Math.PI)
+            const addPolarParticle = (theta, radius, y, color, size, type = 0) => {
+                const x = Math.sin(theta) * radius;
+                const z = -Math.cos(theta) * radius;
+                addBayParticle(x, y, z, color, size, type);
+            };
+
+            const cBridgeGold = new THREE.Color(0xfef08a);   // 彩虹大橋暖亮金燈
+            const cTowerRed = new THREE.Color(0xf9162a);     // 東京鐵塔經典暖橘紅
+            const cTowerWhite = new THREE.Color(0xffffff);   // 東京鐵塔高光純白
+            const cCityCyan = new THREE.Color(0x38bdf8);     // 汐留/台場亮藍霓虹
+            const cCityWarm = new THREE.Color(0xfde047);     // 辦公大樓亮黃窗燈
+            const cWheelPink = new THREE.Color(0xf472b6);    // 台場摩天輪夢幻粉紫
+            const cNeonGreen = new THREE.Color(0x34d399);    // 節慶翡翠霓虹綠
+            const cNeonViolet = new THREE.Color(0xc084fc);   // 璀璨紫羅蘭光彩
+            const cNeonCoral = new THREE.Color(0xfb7185);    // 浪漫珊瑚玫瑰紅
+            const cWaterBlue = new THREE.Color(0x2563eb);    // 東京灣深湛藍海光
+            const cWaterBrightBlue = new THREE.Color(0x38bdf8); // 東京灣亮天藍波光
+            const cWaterShimmer = new THREE.Color(0xbae6fd); // 海面粼粼高光冰藍
+            const cWaterDeepCyan = new THREE.Color(0x0284c7); // 寶石藍海浪漸層
+
+            // 1. 彩虹大橋 (Rainbow Bridge) - 沿著遠景海灣弧線橫跨前方視野 (-0.82 ~ +0.82 rad, 半徑 ~54)
+            const bridgeRadius = 54;
+            const bridgeHalfAngle = 0.82;
+            const towerLeftAngle = -0.36;
+            const towerRightAngle = 0.36;
+            const deckY = 8.4;
+            const towerTopY = 23.8;
+
+            // 主橋面三層立體弧形燈帶（加入彩虹漸層色彩）
+            for (let a = -bridgeHalfAngle; a <= bridgeHalfAngle; a += 0.004) {
+                const normA = a / bridgeHalfAngle;
+                const archY = deckY + Math.cos(normA * Math.PI * 0.5) * 2.5;
+                const rainbowProgress = (normA + 1) * 0.5;
+                const rainbowCol = new THREE.Color().setHSL(0.08 + rainbowProgress * 0.78, 0.92, 0.62);
+
+                addPolarParticle(a, bridgeRadius, archY, cBridgeGold, 2.45, 0);
+                addPolarParticle(a, bridgeRadius - 0.65, archY - 0.55, rainbowCol, 2.1, 3);
+                addPolarParticle(a, bridgeRadius - 1.15, archY - 1.1, cCityCyan, 1.85, 0);
+
+                // 水面彩色橋影倒映
+                if (Math.random() > 0.16) {
+                    const waterR = bridgeRadius - 2.0 - Math.random() * 9.5;
+                    const reflCol = Math.random() > 0.45 ? cBridgeGold : rainbowCol;
+                    addPolarParticle(a, waterR, -archY * 0.45, reflCol.clone().multiplyScalar(0.92), 2.15, 2);
+                }
+            }
+
+            // 兩座主橋塔（沿切線方向展開立體雙柱與橫樑）
+            [towerLeftAngle, towerRightAngle].forEach(ta => {
+                const cosT = Math.cos(ta);
+                const sinT = Math.sin(ta);
+                const cx = sinT * bridgeRadius;
+                const cz = -cosT * bridgeRadius;
+                const towerWidth = 2.4;
+
+                for (let y = 0; y <= towerTopY; y += 0.42) {
+                    const taper = 1.0 - (y / towerTopY) * 0.25;
+                    [-1, 1].forEach(side => {
+                        const offset = side * towerWidth * 0.5 * taper;
+                        const px = cx + cosT * offset;
+                        const pz = cz + sinT * offset;
+                        addBayParticle(px, y, pz, cTowerWhite, 2.35, 3);
+                        addBayParticle(px - sinT * 0.65, y, pz + cosT * 0.65, cBridgeGold, 1.9, 0);
+                    });
+                }
+
+                // 橋塔三道橫樑與斜向桁架
+                [deckY + 3.2, deckY + 8.5, towerTopY - 0.8].forEach(beamY => {
+                    for (let w = -towerWidth * 0.5; w <= towerWidth * 0.5; w += 0.35) {
+                        addBayParticle(cx + cosT * w, beamY, cz + sinT * w, cTowerWhite, 2.25, 3);
+                    }
+                });
+            });
+
+            // 懸索主纜（拋物線光珠）與垂直吊索
+            for (let a = -bridgeHalfAngle; a <= bridgeHalfAngle; a += 0.008) {
+                const archY = deckY + Math.cos((a / bridgeHalfAngle) * Math.PI * 0.5) * 2.5;
+                let cableY = deckY;
+
+                if (a >= towerLeftAngle && a <= towerRightAngle) {
+                    const spanRatio = a / towerRightAngle;
+                    cableY = deckY + 2.6 + Math.pow(spanRatio, 2) * (towerTopY - deckY - 2.6);
+                } else if (a < towerLeftAngle) {
+                    const sideRatio = Math.max(0, 1 - (towerLeftAngle - a) / (bridgeHalfAngle - Math.abs(towerLeftAngle)));
+                    cableY = deckY + Math.pow(sideRatio, 1.45) * (towerTopY - deckY);
+                } else {
+                    const sideRatio = Math.max(0, 1 - (a - towerRightAngle) / (bridgeHalfAngle - towerRightAngle));
+                    cableY = deckY + Math.pow(sideRatio, 1.45) * (towerTopY - deckY);
+                }
+
+                addPolarParticle(a, bridgeRadius, cableY, cTowerWhite, 2.4, 3);
+                addPolarParticle(a, bridgeRadius - 0.9, cableY, cBridgeGold, 2.0, 3);
+
+                // 垂直懸索
+                if (Math.abs(Math.round(a * 100)) % 3 == 0) {
+                    for (let sy = archY + 0.5; sy < cableY; sy += 0.75) {
+                        addPolarParticle(a, bridgeRadius - 0.45, sy, cBridgeGold, 1.45, 0);
+                    }
+                }
+            }
+
+            // 2. 東京鐵塔 (Tokyo Tower) - 位於右後方港灣 (theta = 1.95 rad, 半徑 ~62)
+            const ttAngle = 1.95;
+            const ttRadius = 62;
+            const ttHeight = 32.0;
+            const ttBaseHalf = 4.6;
+            const ttCos = Math.cos(ttAngle);
+            const ttSin = Math.sin(ttAngle);
+            const ttCx = ttSin * ttRadius;
+            const ttCz = -ttCos * ttRadius;
+
+            for (let y = 0; y <= ttHeight; y += 0.4) {
+                const t = y / ttHeight;
+                const halfW = ttBaseHalf * Math.pow(1 - t, 1.65) + 0.18;
+                // 經典紅白相間七段色帶
+                const band = Math.floor(t * 7);
+                const bandCol = band % 2 == 0 ? cTowerRed : cTowerWhite;
+
+                // 四角主鋼骨
+                [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+                    const lx = sx * halfW;
+                    const lz = sz * halfW;
+                    const wx = ttCx + ttCos * lx - ttSin * lz;
+                    const wz = ttCz + ttSin * lx + ttCos * lz;
+                    addBayParticle(wx, y, wz, bandCol, 2.4, 1);
+                });
+
+                // 水平與交叉斜撐
+                if (Math.round(y * 10) % 12 == 0) {
+                    for (let s = -halfW; s <= halfW; s += 0.42) {
+                        addBayParticle(ttCx + ttCos * s, y, ttCz + ttSin * s - halfW, bandCol, 1.85, 1);
+                        addBayParticle(ttCx + ttCos * s, y, ttCz + ttSin * s + halfW, bandCol, 1.85, 1);
+                    }
+                }
+            }
+
+            // 東京鐵塔大瞭望台與特別瞭望台發光環
+            [
+                { y: ttHeight * 0.44, r: 2.35 },
+                { y: ttHeight * 0.74, r: 1.25 }
+            ].forEach(deck => {
+                for (let a = 0; a < Math.PI * 2; a += 0.16) {
+                    addBayParticle(
+                        ttCx + Math.cos(a) * deck.r,
+                        deck.y,
+                        ttCz + Math.sin(a) * deck.r,
+                        cTowerWhite,
+                        2.5,
+                        3
+                    );
+                }
+            });
+
+            // 3. 台場大摩天輪 (Odaiba Ferris Wheel) - 位於左後方港灣 (theta = -1.92 rad, 半徑 ~60)
+            const fwAngle = -1.92;
+            const fwRadius = 60;
+            const fwCenterY = 14.5;
+            const fwWheelR = 9.8;
+            const fwCos = Math.cos(fwAngle);
+            const fwSin = Math.sin(fwAngle);
+            const fwCx = fwSin * fwRadius;
+            const fwCz = -fwCos * fwRadius;
+
+            // 摩天輪雙環霓虹光圈與輻條
+            for (let a = 0; a < Math.PI * 2; a += 0.045) {
+                const localX = Math.cos(a) * fwWheelR;
+                const localY = fwCenterY + Math.sin(a) * fwWheelR;
+                const ringCol = Math.sin(a * 6) > 0 ? cWheelPink : cCityCyan;
+
+                addBayParticle(fwCx + fwCos * localX, localY, fwCz + fwSin * localX, ringCol, 2.35, 3);
+                addBayParticle(fwCx + fwCos * (localX * 0.86), fwCenterY + Math.sin(a) * (fwWheelR * 0.86), fwCz + fwSin * (localX * 0.86), cNeonViolet, 1.9, 0);
+            }
+            for (let spoke = 0; spoke < 16; spoke++) {
+                const sa = (spoke / 16) * Math.PI * 2;
+                for (let r = 1.0; r < fwWheelR; r += 0.75) {
+                    const lx = Math.cos(sa) * r;
+                    const ly = fwCenterY + Math.sin(sa) * r;
+                    addBayParticle(fwCx + fwCos * lx, ly, fwCz + fwSin * lx, cCityCyan, 1.5, 0);
+                }
+            }
+            // 摩天輪 A 字型支撐架
+            for (let t = 0; t <= 1; t += 0.04) {
+                const legY = t * fwCenterY;
+                const spread = (1 - t) * 5.2;
+                addBayParticle(fwCx - fwCos * spread, legY, fwCz - fwSin * spread, cTowerWhite, 1.85, 0);
+                addBayParticle(fwCx + fwCos * spread, legY, fwCz + fwSin * spread, cTowerWhite, 1.85, 0);
+            }
+
+            // 4. 環繞 360° 的東京灣沿岸高樓天際線（汐留、品川、豐洲、晴海、台場全方位建築群，增添繽紛霓虹色彩）
+            const totalBuildings = 34;
+            const buildingAccentPalette = [cCityCyan, cWheelPink, cNeonGreen, cNeonViolet, cNeonCoral, cCityWarm];
+            for (let bIdx = 0; bIdx < totalBuildings; bIdx++) {
+                // 均勻分佈於 0 ~ 2π 全圓周，並在彩虹大橋正後方稍微留出低矮視野
+                const bAngle = (bIdx / totalBuildings) * Math.PI * 2;
+                const isBehindBridge = Math.abs(Math.sin(bAngle)) < 0.42 && Math.cos(bAngle) > 0;
+                const bRadius = isBehindBridge ? (68 + (bIdx % 3) * 4) : (56 + (bIdx % 4) * 4.5);
+                const bWidth = 6.2 + (bIdx % 4) * 1.4;
+                const bHeight = isBehindBridge ? (14 + (bIdx % 3) * 3.5) : (16 + ((bIdx * 7) % 13));
+                const edgeNeonCol = buildingAccentPalette[bIdx % buildingAccentPalette.length];
+
+                const tanX = Math.cos(bAngle);
+                const tanZ = Math.sin(bAngle);
+                const cx = Math.sin(bAngle) * bRadius;
+                const cz = -Math.cos(bAngle) * bRadius;
+
+                // 建築左右邊線與頂部輪廓光（多彩霓虹外框）
+                for (let y = 0; y <= bHeight; y += 0.48) {
+                    addBayParticle(cx - tanX * bWidth * 0.5, y, cz - tanZ * bWidth * 0.5, edgeNeonCol, 1.75, 0);
+                    addBayParticle(cx + tanX * bWidth * 0.5, y, cz + tanZ * bWidth * 0.5, edgeNeonCol, 1.75, 0);
+                }
+                for (let wx = -bWidth * 0.5; wx <= bWidth * 0.5; wx += 0.45) {
+                    addBayParticle(cx + tanX * wx, bHeight, cz + tanZ * wx, cTowerWhite, 1.85, 3);
+                }
+                // 建築頂部航空警示紅燈
+                addBayParticle(cx, bHeight + 0.5, cz, cTowerRed, 2.6, 1);
+
+                // 朝向圓心（聖誕樹方向）的建築立面高密度多彩窗燈
+                const inwardX = -Math.sin(bAngle) * 0.35;
+                const inwardZ = Math.cos(bAngle) * 0.35;
+                for (let y = 1.2; y < bHeight - 0.6; y += 0.88) {
+                    for (let wx = -bWidth * 0.42; wx <= bWidth * 0.42; wx += 0.8) {
+                        if (Math.random() > 0.2) {
+                            const randWin = Math.random();
+                            let winCol = cCityWarm;
+                            if (randWin > 0.72) winCol = edgeNeonCol;
+                            else if (randWin > 0.45) winCol = cCityCyan;
+                            else if (randWin > 0.32) winCol = cWheelPink;
+                            addBayParticle(cx + tanX * wx + inwardX, y, cz + tanZ * wx + inwardZ, winCol, 1.8, 0);
+                        }
+                    }
+                }
+            }
+
+            // 5. 360° 環形東京灣海面波光與繽紛城市倒影粒子（大幅增加藍色波光粒子至 13,500 顆）
+            const waterCount = 13500;
+            const waterBluePalette = [cWaterBlue, cWaterBrightBlue, cWaterDeepCyan, cWaterShimmer];
+            const waterColorfulReflections = [cBridgeGold, cWheelPink, cCityCyan, cNeonGreen, cNeonViolet, cTowerRed];
+            for (let i = 0; i < waterCount; i++) {
+                const theta = Math.random() * Math.PI * 2;
+                // 內圈保留 13.5 半徑給聖誕樹禮物與雪地光環，外圈鋪滿至 80 半徑
+                const rad = 13.5 + Math.pow(Math.random(), 0.7) * 66.5;
+                const wy = -0.22 - Math.random() * 0.35;
+
+                // 以多層次藍色調作為海面主體，並混入粼粼高光藍
+                const baseBlueA = waterBluePalette[i % waterBluePalette.length];
+                const baseBlueB = waterBluePalette[Math.floor(Math.random() * waterBluePalette.length)];
+                let wCol = baseBlueA.clone().lerp(baseBlueB, Math.random());
+
+                // 彩虹大橋與地標方位倒影（保留高比例藍色波光基底）
+                if (Math.cos(theta) > 0.6 && rad > 36 && rad < 56 && Math.random() > 0.55) {
+                    wCol.lerp(cBridgeGold, 0.72);
+                } else if (Math.abs(theta - ttAngle) < 0.16 && rad > 42 && Math.random() > 0.58) {
+                    wCol.lerp(cTowerRed, 0.68);
+                } else if (Math.abs(theta - fwAngle) < 0.18 && rad > 40 && Math.random() > 0.58) {
+                    wCol.lerp(cWheelPink, 0.68);
+                } else if (Math.random() > 0.82) {
+                    // 點綴少量都市霓虹波光倒影，讓藍色海面更加生動
+                    const accentRefl = waterColorfulReflections[Math.floor(Math.random() * waterColorfulReflections.length)];
+                    wCol.lerp(accentRefl, 0.55);
+                }
+
+                addPolarParticle(theta, rad, wy, wCol, 1.75 + Math.random() * 2.25, 2);
+            }
+
+            const bayGeo = new THREE.BufferGeometry();
+            bayGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            bayGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(colors, 3));
+            bayGeo.setAttribute('aSize', new THREE.Float32BufferAttribute(sizes, 1));
+            bayGeo.setAttribute('aPhase', new THREE.Float32BufferAttribute(phases, 1));
+            bayGeo.setAttribute('aType', new THREE.Float32BufferAttribute(types, 1));
+
+            tokyoBayMaterial = new THREE.ShaderMaterial({
+                uniforms: {
+                    uTime: { value: 0 },
+                    uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) }
+                },
+                vertexShader: `
+                    attribute vec3 aColor;
+                    attribute float aSize;
+                    attribute float aPhase;
+                    attribute float aType;
+
+                    uniform float uTime;
+                    uniform float uPixelRatio;
+
+                    varying vec3 vColor;
+                    varying float vAlpha;
+
+                    void main() {
+                        vec3 pos = position;
+
+                        // 海面波光粒子隨海浪輕柔起伏搖曳
+                        float twinkle = 1.0;
+                        float baseAlpha = 0.78;
+                        if (aType > 1.5 && aType < 2.5) {
+                            pos.y += sin(uTime * 1.8 + pos.x * 0.25 + pos.z * 0.25 + aPhase) * 0.16;
+                            twinkle = 0.65 + 0.45 * sin(uTime * 2.6 + aPhase * 2.0);
+                            baseAlpha = 0.68;
+                        } else if (aType > 0.5 && aType < 1.5) {
+                            // 東京鐵塔與摩天輪警示紅光緩慢呼吸脈動
+                            twinkle = 0.78 + 0.28 * sin(uTime * 2.4 + aPhase);
+                            baseAlpha = 0.88;
+                        } else if (aType > 2.5) {
+                            // 彩虹大橋與地標主光珠高光閃爍
+                            twinkle = 0.82 + 0.24 * sin(uTime * 3.1 + aPhase);
+                            baseAlpha = 0.92;
+                        } else {
+                            // 都市建築窗燈微閃
+                            twinkle = 0.85 + 0.18 * sin(uTime * 1.4 + aPhase);
+                        }
+
+                        vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+                        float dist = max(-mvPosition.z, 1.0);
+
+                        // 360° 全景徑向景深柔和漸變（近處內緣與極遠處平滑過渡）
+                        float radialDist = length(pos.xz);
+                        float radialFade = smoothstep(13.0, 21.0, radialDist) * smoothstep(88.0, 68.0, radialDist);
+                        // 若為高空建築或橋樑粒子（y > 0.2），不受內圈海面淡出限制
+                        float isStructure = step(0.2, pos.y);
+                        float finalFade = mix(radialFade, smoothstep(90.0, 70.0, radialDist), isStructure);
+
+                        vColor = aColor * 1.48;
+                        vAlpha = min(1.0, (baseAlpha * 1.18) * twinkle * finalFade);
+
+                        gl_PointSize = clamp((aSize * 98.0 * uPixelRatio) / dist, 1.8, 18.0);
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying vec3 vColor;
+                    varying float vAlpha;
+
+                    void main() {
+                        if (vAlpha <= 0.01) discard;
+                        vec2 uv = gl_PointCoord - 0.5;
+                        float r = length(uv) * 2.0;
+                        if (r > 1.0) discard;
+
+                        float core = exp(-r * r * 4.2);
+                        float halo = pow(max(0.0, 1.0 - r), 1.75) * 0.68;
+                        gl_FragColor = vec4(vColor * (1.18 + core * 0.52), (core + halo) * vAlpha);
+                    }
+                `,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+
+            const bayPoints = new THREE.Points(bayGeo, tokyoBayMaterial);
+            tokyoBayGroup.add(bayPoints);
+            scene.add(tokyoBayGroup);
+        }
+
+        /**
+         * 建立純淨閃爍的 3D 星空（移除星痕，保留豐富彩色星等與高光閃爍）
+         */
+        function createStarfield() {
+            const count = CONFIG.starCount;
+            starGeometry = new THREE.BufferGeometry();
+
+            starPositions = new Float32Array(count * 3);
+            const colors = new Float32Array(count * 3);
+            const sizes = new Float32Array(count);
+            const twinklePhases = new Float32Array(count);
+            const starIndices = new Float32Array(count);
+
+            const starPalette = [
+                new THREE.Color(0xffffff), // 純白高溫星
+                new THREE.Color(0x93c5fd), // 亮冰藍巨星
+                new THREE.Color(0xfde047), // 璀璨暖金恒星
+                new THREE.Color(0xf472b6), // 玫瑰粉星雲星點
+                new THREE.Color(0x6ee7b7), // 翡翠星光
+                new THREE.Color(0xc4b5fd), // 紫羅蘭星點
+                new THREE.Color(0x38bdf8)  // 電光天藍星辰
+            ];
+
+            for (let i = 0; i < count; i++) {
+                // 圓柱 + 球殼分佈，確保中央聖誕樹附近適度留白而不雜亂
+                const angle = Math.random() * Math.PI * 2;
+                const radius = 18 + Math.pow(Math.random(), 0.72) * CONFIG.starFieldRadius;
+                const x = Math.cos(angle) * radius;
+                const y = Math.sin(angle) * radius * 0.85;
+                const z = (Math.random() - 0.5) * CONFIG.starFieldDepth;
+
+                starPositions[i * 3] = x;
+                starPositions[i * 3 + 1] = y;
+                starPositions[i * 3 + 2] = z;
+
+                const col = starPalette[Math.floor(Math.random() * starPalette.length)];
+                const brightness = 0.85 + Math.random() * 0.45;
+                colors[i * 3] = col.r * brightness;
+                colors[i * 3 + 1] = col.g * brightness;
+                colors[i * 3 + 2] = col.b * brightness;
+
+                sizes[i] = 1.0 + Math.pow(Math.random(), 2.0) * 3.4;
+                twinklePhases[i] = Math.random() * Math.PI * 2;
+                starIndices[i] = i / count; // 正規化索引，供密度滑桿平滑控制顯示比例
+            }
+
+            starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+            starGeometry.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
+            starGeometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+            starGeometry.setAttribute('aPhase', new THREE.BufferAttribute(twinklePhases, 1));
+            starGeometry.setAttribute('aIndex', new THREE.BufferAttribute(starIndices, 1));
+
+            starMaterial = new THREE.ShaderMaterial({
+                uniforms: {
+                    uTime: { value: 0 },
+                    uDensity: { value: CONFIG.starDensity },
+                    uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) }
+                },
+                vertexShader: `
+                    attribute vec3 aColor;
+                    attribute float aSize;
+                    attribute float aPhase;
+                    attribute float aIndex;
+
+                    uniform float uTime;
+                    uniform float uDensity;
+                    uniform float uPixelRatio;
+
+                    varying vec3 vColor;
+                    varying float vAlpha;
+
+                    void main() {
+                        // 依據密度滑桿平滑淡出超出比例的星星
+                        float densityMask = 1.0 - smoothstep(max(0.0, uDensity - 0.05), uDensity, aIndex);
+
+                        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                        float dist = max(-mvPosition.z, 1.0);
+
+                        // 遠近景深淡化與自然星光閃爍
+                        float depthFade = smoothstep(380.0, 60.0, dist) * smoothstep(2.0, 12.0, dist);
+                        float twinkle = 0.78 + 0.28 * sin(uTime * 2.2 + aPhase);
+
+                        vColor = aColor * 1.25;
+                        vAlpha = min(1.0, densityMask * depthFade * twinkle * 1.15);
+
+                        gl_PointSize = clamp((aSize * 68.0 * uPixelRatio) / dist, 1.2, 16.0) * step(0.001, densityMask);
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying vec3 vColor;
+                    varying float vAlpha;
+
+                    void main() {
+                        if (vAlpha <= 0.01) discard;
+                        vec2 uv = gl_PointCoord - 0.5;
+                        float r = length(uv) * 2.0;
+                        if (r > 1.0) discard;
+
+                        // 純淨圓形星點：銳利高光核心 + 柔和徑向光暈（無任何拖尾線條）
+                        float core = exp(-r * r * 5.8);
+                        float halo = pow(max(0.0, 1.0 - r), 2.2) * 0.58;
+                        float intensity = core + halo;
+
+                        gl_FragColor = vec4(vColor * (1.05 + core * 0.6), intensity * vAlpha);
+                    }
+                `,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+
+            starPoints = new THREE.Points(starGeometry, starMaterial);
+            scene.add(starPoints);
+        }
+
+        /**
+         * 建立全場景柔和 3D 飄雪系統（雪量更豐富、雪花顆粒更大更立體）
+         */
+        function createGlobalSnowfall() {
+            const count = CONFIG.snowCount;
+            globalSnowGeometry = new THREE.BufferGeometry();
+
+            snowPositions = new Float32Array(count * 3);
+            snowVelocities = new Float32Array(count);
+            snowPhases = new Float32Array(count);
+            const sizes = new Float32Array(count);
+            const opacities = new Float32Array(count);
+
+            for (let i = 0; i < count; i++) {
+                snowPositions[i * 3] = (Math.random() - 0.5) * 160;
+                snowPositions[i * 3 + 1] = (Math.random() - 0.5) * 110;
+                snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 160;
+
+                snowVelocities[i] = 1.6 + Math.random() * 2.8;
+                snowPhases[i] = Math.random() * Math.PI * 2;
+                sizes[i] = 2.4 + Math.pow(Math.random(), 1.45) * 5.2;
+                opacities[i] = 0.42 + Math.random() * 0.55;
+            }
+
+            globalSnowGeometry.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
+            globalSnowGeometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+            globalSnowGeometry.setAttribute('aOpacity', new THREE.BufferAttribute(opacities, 1));
+            globalSnowGeometry.setAttribute('aPhase', new THREE.BufferAttribute(snowPhases, 1));
+
+            globalSnowMaterial = new THREE.ShaderMaterial({
+                uniforms: {
+                    uTime: { value: 0 },
+                    uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) }
+                },
+                vertexShader: `
+                    attribute float aSize;
+                    attribute float aOpacity;
+                    attribute float aPhase;
+
+                    uniform float uTime;
+                    uniform float uPixelRatio;
+
+                    varying float vAlpha;
+
+                    void main() {
+                        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                        float dist = max(-mvPosition.z, 1.0);
+
+                        // 近距離柔和淡出避免遮擋視線，遠距離自然融入夜空
+                        float edgeFade = smoothstep(95.0, 28.0, dist) * smoothstep(2.5, 11.0, dist);
+                        float shimmer = 0.82 + 0.18 * sin(uTime * 1.8 + aPhase);
+                        vAlpha = aOpacity * edgeFade * shimmer;
+
+                        gl_PointSize = clamp((aSize * 62.0 * uPixelRatio) / dist, 1.8, 24.0);
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying float vAlpha;
+
+                    void main() {
+                        vec2 uv = gl_PointCoord - 0.5;
+                        float r = length(uv) * 2.0;
+                        if (r > 1.0) discard;
+
+                        // 蓬鬆柔邊雪花光點
+                        float softSnow = pow(max(0.0, 1.0 - r * r), 1.65);
+                        vec3 snowTint = mix(vec3(0.88, 0.95, 1.0), vec3(1.0, 1.0, 1.0), softSnow);
+
+                        gl_FragColor = vec4(snowTint, softSnow * vAlpha);
+                    }
+                `,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+
+            globalSnowPoints = new THREE.Points(globalSnowGeometry, globalSnowMaterial);
+            scene.add(globalSnowPoints);
+        }
+
+        /**
+         * 建立 3D 粒子聖誕樹（多層樹冠 + 雙股金色流光螺旋 + 彩色節慶燈飾 + 底部禮物盒 + 黃色高光五角星）
+         */
+        function createParticleChristmasTree() {
+            treeGroup = new THREE.Group();
+            treeGroup.position.set(0, -1.5, 0);
+
+            const treeHeight = 16.5;
+            const baseRadius = 6.4;
+            const yOffset = -treeHeight * 0.45;
+
+            const positions = [];
+            const colors = [];
+            const sizes = [];
+            const phases = [];
+            const types = []; // 0: 樹葉, 1: 金色絲帶, 2: 彩燈, 3: 樹幹, 4: 雪地光環
+
+            // 1. 翠綠與冷杉藍綠漸層樹冠粒子 (4,600 顆)
+            const foliageCount = 4600;
+            const cDeepGreen = new THREE.Color(0x064e3b);
+            const cEmerald = new THREE.Color(0x10b981);
+            const cFrostTip = new THREE.Color(0xa7f3d0);
+
+            for (let i = 0; i < foliageCount; i++) {
+                // 使用平方根分佈讓底部較寬厚、頂部精緻收斂
+                const t = 1 - Math.pow(Math.random(), 0.62); // 0 (樹底) -> 1 (樹頂)
+                const y = yOffset + t * treeHeight;
+
+                // 加入 7 層聖誕樹枝垂墜波浪輪廓，呈現真實松枝層次
+                const tierWave = Math.sin(t * Math.PI * 13.0) * 0.14 * (1 - t * 0.6);
+                const maxR = Math.max(0.08, (1 - t) * baseRadius * (1 + tierWave));
+
+                // 80% 集中在樹冠外層輪廓，20% 填充內部體積
+                const rRatio = Math.random() < 0.8 ? (0.72 + Math.random() * 0.28) : Math.random() * 0.72;
+                const r = maxR * rRatio;
+                const theta = Math.random() * Math.PI * 2;
+
+                positions.push(Math.cos(theta) * r, y, Math.sin(theta) * r);
+
+                // 樹梢與外緣混合冰晶白綠，內部為深邃松綠
+                const col = cDeepGreen.clone().lerp(cEmerald, Math.random() * 0.7 + rRatio * 0.3);
+                if (rRatio > 0.93 && Math.random() > 0.45) {
+                    col.lerp(cFrostTip, 0.55);
+                }
+
+                colors.push(col.r, col.g, col.b);
+                sizes.push(1.1 + Math.random() * 1.6);
+                phases.push(Math.random() * Math.PI * 2);
+                types.push(0);
+            }
+
+            // 2. 雙股金色流光螺旋絲帶 (1,350 顆)
+            const ribbonCount = 1350;
+            const cGoldWarm = new THREE.Color(0xfbbf24);
+            const cGoldBright = new THREE.Color(0xfef08a);
+
+            for (let i = 0; i < ribbonCount; i++) {
+                const strand = i % 2; // 兩條對稱螺旋
+                const t = i / ribbonCount;
+                const y = yOffset + t * (treeHeight * 0.96);
+                const tierWave = Math.sin(t * Math.PI * 13.0) * 0.14 * (1 - t * 0.6);
+                const r = Math.max(0.12, (1 - t) * baseRadius * (1 + tierWave) + 0.22);
+
+                const turns = 4.5;
+                const theta = t * Math.PI * 2 * turns + strand * Math.PI + (Math.random() - 0.5) * 0.16;
+                const yJitter = (Math.random() - 0.5) * 0.18;
+
+                positions.push(Math.cos(theta) * r, y + yJitter, Math.sin(theta) * r);
+
+                const col = cGoldWarm.clone().lerp(cGoldBright, Math.random());
+                colors.push(col.r, col.g, col.b);
+                sizes.push(1.6 + Math.random() * 1.9);
+                phases.push(t * 12.0 + Math.random());
+                types.push(1);
+            }
+
+            // 3. 璀璨彩色節慶裝飾球燈 (340 顆)
+            const ornamentCount = 340;
+            const ornamentColors = [
+                new THREE.Color(0xf43f5e), // 玫瑰紅
+                new THREE.Color(0xef4444), // 聖誕正紅
+                new THREE.Color(0x38bdf8), // 冰晶藍
+                new THREE.Color(0xfacc15), // 琥珀金
+                new THREE.Color(0xe879f9)  // 夢幻紫粉
+            ];
+
+            for (let i = 0; i < ornamentCount; i++) {
+                const t = 0.06 + Math.random() * 0.88;
+                const y = yOffset + t * treeHeight;
+                const tierWave = Math.sin(t * Math.PI * 13.0) * 0.14 * (1 - t * 0.6);
+                const r = (1 - t) * baseRadius * (1 + tierWave) + 0.18;
+                const theta = Math.random() * Math.PI * 2;
+
+                positions.push(Math.cos(theta) * r, y, Math.sin(theta) * r);
+
+                const col = ornamentColors[i % ornamentColors.length];
+                colors.push(col.r, col.g, col.b);
+                sizes.push(3.0 + Math.random() * 2.2);
+                phases.push(Math.random() * Math.PI * 2);
+                types.push(2);
+            }
+
+            // 4. 暖銅色粒子樹幹 (320 顆)
+            const trunkCount = 320;
+            const cTrunk = new THREE.Color(0x92400e);
+            for (let i = 0; i < trunkCount; i++) {
+                const h = Math.random() * 2.4;
+                const y = yOffset - h;
+                const r = 0.55 + Math.random() * 0.45;
+                const theta = Math.random() * Math.PI * 2;
+
+                positions.push(Math.cos(theta) * r, y, Math.sin(theta) * r);
+                colors.push(cTrunk.r, cTrunk.g, cTrunk.b);
+                sizes.push(1.2 + Math.random() * 1.1);
+                phases.push(Math.random() * Math.PI * 2);
+                types.push(3);
+            }
+
+            // 5. 樹底雪地微光漣漪環 (600 顆)
+            const baseRingCount = 600;
+            const cSnowRing = new THREE.Color(0x7dd3fc);
+            for (let i = 0; i < baseRingCount; i++) {
+                const ringR = 2.0 + Math.pow(Math.random(), 0.7) * 6.8;
+                const theta = Math.random() * Math.PI * 2;
+                const y = yOffset - 2.4 + (Math.random() - 0.5) * 0.18;
+
+                positions.push(Math.cos(theta) * ringR, y, Math.sin(theta) * ringR);
+                colors.push(cSnowRing.r, cSnowRing.g, cSnowRing.b);
+                sizes.push(1.0 + Math.random() * 1.6);
+                phases.push(ringR * 0.8 + theta);
+                types.push(4);
+            }
+
+            const treeGeo = new THREE.BufferGeometry();
+            treeGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            treeGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(colors, 3));
+            treeGeo.setAttribute('aSize', new THREE.Float32BufferAttribute(sizes, 1));
+            treeGeo.setAttribute('aPhase', new THREE.Float32BufferAttribute(phases, 1));
+            treeGeo.setAttribute('aType', new THREE.Float32BufferAttribute(types, 1));
+
+            treeMaterial = new THREE.ShaderMaterial({
+                uniforms: {
+                    uTime: { value: 0 },
+                    uGlow: { value: CONFIG.treeGlow },
+                    uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+                    uHoverPos: { value: treeHoverPoint },
+                    uTreeTopY: { value: yOffset + treeHeight }
+                },
+                vertexShader: `
+                    attribute vec3 aColor;
+                    attribute float aSize;
+                    attribute float aPhase;
+                    attribute float aType;
+
+                    uniform float uTime;
+                    uniform float uGlow;
+                    uniform float uPixelRatio;
+                    uniform vec3 uHoverPos;
+                    uniform float uTreeTopY;
+
+                    varying vec3 vColor;
+                    varying float vAlpha;
+
+                    void main() {
+                        vec3 pos = position;
+
+                        // 微風呼吸律動
+                        float breathe = sin(uTime * 1.6 + pos.y * 0.5 + aPhase) * 0.045;
+                        pos.x += breathe * (pos.x * 0.15);
+                        pos.z += breathe * (pos.z * 0.15);
+
+                        // 滑鼠指標靠近時的局部柔和磁場排斥微互動
+                        vec4 worldPos = modelMatrix * vec4(pos, 1.0);
+                        float hoverDist = distance(worldPos.xyz, uHoverPos);
+                        if (hoverDist < 4.5) {
+                            vec3 pushDir = normalize(worldPos.xyz - uHoverPos + vec3(0.001));
+                            float pushStrength = pow(1.0 - hoverDist / 4.5, 2.0) * 0.75;
+                            worldPos.xyz += pushDir * pushStrength;
+                        }
+
+                        vec4 mvPosition = viewMatrix * worldPos;
+                        float dist = max(-mvPosition.z, 1.0);
+
+                        // 樹頂高度漸變衰減，柔和調暗樹梢粒子以襯托樹頂高光黃色五角星
+                        float tipDim = smoothstep(uTreeTopY + 0.3, uTreeTopY - 3.6, position.y);
+                        float tipFactor = mix(0.42, 1.0, tipDim);
+
+                        // 彩燈與絲帶動態閃爍
+                        float flicker = 1.0;
+                        if (aType > 0.5 && aType < 2.5) {
+                            flicker = 0.78 + 0.32 * sin(uTime * 3.4 + aPhase * 2.0);
+                        } else if (aType > 3.5) {
+                            flicker = 0.5 + 0.35 * sin(uTime * 1.5 + aPhase);
+                        }
+
+                        vColor = aColor * (0.68 + 0.30 * uGlow) * tipFactor;
+                        vAlpha = (aType > 3.5 ? 0.34 : 0.72) * flicker * tipFactor;
+
+                        gl_PointSize = clamp((aSize * uGlow * 42.0 * uPixelRatio) / dist, 1.2, 22.0);
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying vec3 vColor;
+                    varying float vAlpha;
+
+                    void main() {
+                        vec2 uv = gl_PointCoord - 0.5;
+                        float r = length(uv) * 2.0;
+                        if (r > 1.0) discard;
+
+                        float core = exp(-r * r * 5.2);
+                        float halo = pow(max(0.0, 1.0 - r), 2.1) * 0.45;
+                        float alpha = (core + halo) * vAlpha;
+
+                        gl_FragColor = vec4(vColor + core * 0.25, alpha);
+                    }
+                `,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+
+            treePoints = new THREE.Points(treeGeo, treeMaterial);
+            treeGroup.add(treePoints);
+
+            // 6. 在聖誕樹下加入多款不同尺寸、配色與蝴蝶結的 3D 粒子禮物盒
+            createTreeGifts(yOffset - 2.38);
+
+            // 7. 建立樹頂立體黃色高光五角星光暈粒子團
+            createStarTopper(yOffset + treeHeight + 0.65);
+
+            scene.add(treeGroup);
+        }
+
+        /**
+         * 建立聖誕樹下的多款 3D 粒子禮物盒（含箱體邊框、十字緞帶與立體蝴蝶結）
+         */
+        function createTreeGifts(groundY) {
+            const giftConfigs = [
+                // 經典緋紅配亮金緞帶（大型主禮盒）
+                { x: -2.4, z: 2.3, w: 1.55, h: 1.25, d: 1.55, rotY: 0.38, boxColor: 0xe11d48, ribbonColor: 0xfacc15 },
+                // 祖母綠配暖金緞帶（中大型長方禮盒）
+                { x: 2.3, z: 2.1, w: 1.45, h: 1.05, d: 1.35, rotY: -0.45, boxColor: 0x059669, ribbonColor: 0xfde047 },
+                // 堆疊在祖母綠禮盒上的小型香檳金禮盒
+                { x: 2.3, z: 2.1, yBase: 1.05, w: 0.85, h: 0.68, d: 0.85, rotY: 0.25, boxColor: 0xf59e0b, ribbonColor: 0xf43f5e },
+                // 寶石藍配冰銀緞帶（中型方盒）
+                { x: -0.2, z: 3.1, w: 1.25, h: 0.95, d: 1.15, rotY: 0.12, boxColor: 0x0284c7, ribbonColor: 0xf8fafc },
+                // 紫水晶配玫瑰金緞帶
+                { x: -3.1, z: -0.9, w: 1.35, h: 1.15, d: 1.35, rotY: 0.72, boxColor: 0x9333ea, ribbonColor: 0xfde68a },
+                // 暖橘紅配純白緞帶（小巧方形禮盒）
+                { x: -1.35, z: 2.95, w: 0.88, h: 0.72, d: 0.88, rotY: -0.28, boxColor: 0xf97316, ribbonColor: 0xffffff },
+                // 深紅酒色配金色緞帶（後方左側）
+                { x: 3.0, z: -1.1, w: 1.4, h: 1.1, d: 1.3, rotY: 0.55, boxColor: 0xbe123c, ribbonColor: 0xfbbf24 },
+                // 孔雀青藍配金黃緞帶（後方右側）
+                { x: 0.9, z: -2.8, w: 1.3, h: 0.92, d: 1.25, rotY: -0.35, boxColor: 0x0d9488, ribbonColor: 0xfef08a },
+                // 堆疊在緋紅大禮盒上的迷你雪白禮盒
+                { x: -2.4, z: 2.3, yBase: 1.25, w: 0.82, h: 0.62, d: 0.82, rotY: -0.2, boxColor: 0xf1f5f9, ribbonColor: 0xef4444 }
+            ];
+
+            const positions = [];
+            const colors = [];
+            const sizes = [];
+            const phases = [];
+
+            giftConfigs.forEach((cfg, idx) => {
+                const cBox = new THREE.Color(cfg.boxColor);
+                const cRib = new THREE.Color(cfg.ribbonColor);
+                const cosR = Math.cos(cfg.rotY);
+                const sinR = Math.sin(cfg.rotY);
+                const baseY = groundY + (cfg.yBase || 0);
+
+                // 輔助轉換局部座標至樹群組座標
+                const pushParticle = (lx, ly, lz, color, size) => {
+                    const rx = lx * cosR - lz * sinR + cfg.x;
+                    const rz = lx * sinR + lz * cosR + cfg.z;
+                    const ry = ly + baseY;
+                    positions.push(rx, ry, rz);
+                    colors.push(color.r, color.g, color.b);
+                    sizes.push(size);
+                    phases.push(idx * 0.9 + Math.random() * Math.PI * 2);
+                };
+
+                // A. 禮盒 6 個表面的粒子點陣（含稜邊加密勾勒立體輪廓）
+                const boxParticles = 210;
+                for (let i = 0; i < boxParticles; i++) {
+                    const face = i % 6;
+                    let lx = (Math.random() - 0.5) * cfg.w;
+                    let ly = Math.random() * cfg.h;
+                    let lz = (Math.random() - 0.5) * cfg.d;
+
+                    if (face == 0) lx = cfg.w * 0.5;
+                    else if (face == 1) lx = -cfg.w * 0.5;
+                    else if (face == 2) ly = cfg.h;
+                    else if (face == 3) ly = 0.02;
+                    else if (face == 4) lz = cfg.d * 0.5;
+                    else lz = -cfg.d * 0.5;
+
+                    const isRibbon = (Math.abs(lx) < cfg.w * 0.13) || (Math.abs(lz) < cfg.d * 0.13);
+                    const col = isRibbon ? cRib : cBox;
+                    const pSize = isRibbon ? 1.85 : 1.35;
+                    pushParticle(lx, ly, lz, col, pSize);
+                }
+
+                // B. 禮盒 12 條稜邊高密度光點（讓方盒形狀在星空中清晰可辨）
+                const edgeSteps = 10;
+                for (let s = 0; s <= edgeSteps; s++) {
+                    const u = (s / edgeSteps - 0.5);
+                    const v = (s / edgeSteps);
+                    // 頂部與底部四邊
+                    [-0.5, 0.5].forEach(sx => {
+                        [0.02, cfg.h].forEach(sy => {
+                            pushParticle(sx * cfg.w, sy, u * cfg.d, cBox.clone().lerp(new THREE.Color(0xffffff), 0.25), 1.5);
+                        });
+                        [-0.5, 0.5].forEach(sz => {
+                            pushParticle(sx * cfg.w, v * cfg.h, sz * cfg.d, cBox.clone().lerp(new THREE.Color(0xffffff), 0.2), 1.45);
+                        });
+                    });
+                    [-0.5, 0.5].forEach(sz => {
+                        [0.02, cfg.h].forEach(sy => {
+                            pushParticle(u * cfg.w, sy, sz * cfg.d, cBox.clone().lerp(new THREE.Color(0xffffff), 0.25), 1.5);
+                        });
+                    });
+                }
+
+                // C. 頂部立體雙環蝴蝶結粒子 (48 顆)
+                const bowCount = 48;
+                const bowScale = Math.min(cfg.w, cfg.d) * 0.28;
+                for (let b = 0; b < bowCount; b++) {
+                    const t = (b / bowCount) * Math.PI * 2;
+                    // 雙紐線 (Lemniscate) 蝴蝶結造型
+                    const loopR = bowScale * Math.cos(2 * t);
+                    const bx = Math.cos(t) * Math.abs(loopR) * 1.25;
+                    const bz = Math.sin(t) * Math.abs(loopR) * 0.65;
+                    const by = cfg.h + 0.06 + Math.abs(Math.sin(2 * t)) * bowScale * 0.55;
+                    pushParticle(bx, by, bz, cRib.clone().lerp(new THREE.Color(0xffffff), 0.35), 1.95);
+                }
+            });
+
+            const giftsGeo = new THREE.BufferGeometry();
+            giftsGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            giftsGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(colors, 3));
+            giftsGeo.setAttribute('aSize', new THREE.Float32BufferAttribute(sizes, 1));
+            giftsGeo.setAttribute('aPhase', new THREE.Float32BufferAttribute(phases, 1));
+
+            giftsMaterial = new THREE.ShaderMaterial({
+                uniforms: {
+                    uTime: { value: 0 },
+                    uGlow: { value: CONFIG.treeGlow },
+                    uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+                    uHoverPos: { value: treeHoverPoint }
+                },
+                vertexShader: `
+                    attribute vec3 aColor;
+                    attribute float aSize;
+                    attribute float aPhase;
+
+                    uniform float uTime;
+                    uniform float uGlow;
+                    uniform float uPixelRatio;
+                    uniform vec3 uHoverPos;
+
+                    varying vec3 vColor;
+                    varying float vAlpha;
+
+                    void main() {
+                        vec3 pos = position;
+                        vec4 worldPos = modelMatrix * vec4(pos, 1.0);
+
+                        float hoverDist = distance(worldPos.xyz, uHoverPos);
+                        if (hoverDist < 4.0) {
+                            vec3 pushDir = normalize(worldPos.xyz - uHoverPos + vec3(0.001));
+                            worldPos.xyz += pushDir * pow(1.0 - hoverDist / 4.0, 2.0) * 0.45;
+                        }
+
+                        vec4 mvPosition = viewMatrix * worldPos;
+                        float dist = max(-mvPosition.z, 1.0);
+
+                        float shimmer = 0.85 + 0.15 * sin(uTime * 2.5 + aPhase);
+                        vColor = aColor * (0.76 + 0.24 * uGlow);
+                        vAlpha = 0.82 * shimmer;
+
+                        gl_PointSize = clamp((aSize * uGlow * 38.0 * uPixelRatio) / dist, 1.2, 16.0);
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying vec3 vColor;
+                    varying float vAlpha;
+
+                    void main() {
+                        vec2 uv = gl_PointCoord - 0.5;
+                        float r = length(uv) * 2.0;
+                        if (r > 1.0) discard;
+
+                        float core = exp(-r * r * 5.8);
+                        float halo = pow(max(0.0, 1.0 - r), 2.2) * 0.4;
+                        gl_FragColor = vec4(vColor + core * 0.25, (core + halo) * vAlpha);
+                    }
+                `,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+
+            giftsPoints = new THREE.Points(giftsGeo, giftsMaterial);
+            treeGroup.add(giftsPoints);
+        }
+
+        /**
+         * 建立樹頂立體黃色高光五角星光暈粒子團
+         */
+        function createStarTopper(topY) {
+            starTopperGroup = new THREE.Group();
+            starTopperGroup.position.set(0, topY, 0);
+
+            const starParticles = 340;
+            const pos = [];
+            const cols = [];
+            const sizes = [];
+
+            const outerR = 1.22;
+            const innerR = 0.48;
+            // 純粹高光亮黃色系色盤
+            const cBrightYellow = new THREE.Color(0xfef08a); // 高光亮檸檬黃
+            const cPureYellow = new THREE.Color(0xfacc15);   // 純正鮮黃
+            const cCoreHighlight = new THREE.Color(0xfef9c3); // 核心高光黃白
+
+            // 生成 3D 雙面稜錐五角星的頂點與內部粒子
+            for (let i = 0; i < starParticles; i++) {
+                const arm = i % 10;
+                const angle = (arm * Math.PI) / 5 + Math.PI / 2;
+                const targetR = arm % 2 == 0 ? outerR : innerR;
+
+                const t = Math.pow(Math.random(), 0.7);
+                const r = t * targetR;
+                const zThickness = (1 - t) * 0.32 * (Math.random() - 0.5) * 2;
+
+                const x = Math.cos(angle) * r + (Math.random() - 0.5) * 0.1;
+                const y = Math.sin(angle) * r + (Math.random() - 0.5) * 0.1;
+
+                pos.push(x, y, zThickness);
+
+                // 越靠近中心越呈現高光亮黃，外圍為飽滿純正黃色
+                const c = cCoreHighlight.clone().lerp(cBrightYellow, t * 0.65).lerp(cPureYellow, t * 0.85);
+                cols.push(c.r, c.g, c.b);
+                sizes.push((1 - t * 0.35) * 3.1 + 1.0);
+            }
+
+            // 外圍黃色微光粒子團（適度半徑，保留清晰星芒輪廓）
+            for (let i = 0; i < 65; i++) {
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos(2 * Math.random() - 1);
+                const rad = 0.25 + Math.random() * 0.95;
+                pos.push(
+                    rad * Math.sin(phi) * Math.cos(theta),
+                    rad * Math.sin(phi) * Math.sin(theta),
+                    rad * Math.cos(phi)
+                );
+                const c = cBrightYellow.clone().lerp(cPureYellow, Math.random() * 0.6);
+                cols.push(c.r, c.g, c.b);
+                sizes.push(1.3 + Math.random() * 1.4);
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            geo.setAttribute('aColor', new THREE.Float32BufferAttribute(cols, 3));
+            geo.setAttribute('aSize', new THREE.Float32BufferAttribute(sizes, 1));
+
+            starTopperMaterial = new THREE.ShaderMaterial({
+                uniforms: {
+                    uTime: { value: 0 },
+                    uGlow: { value: CONFIG.treeGlow },
+                    uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) }
+                },
+                vertexShader: `
+                    attribute vec3 aColor;
+                    attribute float aSize;
+                    uniform float uTime;
+                    uniform float uGlow;
+                    uniform float uPixelRatio;
+                    varying vec3 vColor;
+                    varying float vPulse;
+
+                    void main() {
+                        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                        float dist = max(-mvPosition.z, 1.0);
+                        vColor = aColor;
+                        vPulse = 0.88 + 0.16 * sin(uTime * 3.2 + position.x * 2.5);
+                        gl_PointSize = clamp((aSize * uGlow * 42.0 * uPixelRatio) / dist, 1.8, 24.0);
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying vec3 vColor;
+                    varying float vPulse;
+                    void main() {
+                        vec2 uv = gl_PointCoord - 0.5;
+                        float r = length(uv) * 2.0;
+                        if (r > 1.0) discard;
+                        float core = exp(-r * r * 5.0);
+                        float halo = pow(max(0.0, 1.0 - r), 2.3) * 0.42;
+                        float alpha = (core + halo) * 0.82 * vPulse;
+                        // 疊加高光黃白核心
+                        vec3 highlight = vec3(1.0, 0.98, 0.82) * core * 0.48;
+                        gl_FragColor = vec4(vColor * (1.1 + core * 0.35) + highlight, alpha);
+                    }
+                `,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+
+            starTopperPoints = new THREE.Points(geo, starTopperMaterial);
+            starTopperGroup.add(starTopperPoints);
+
+            // 黃色主調高光光暈精靈（內層亮黃高光 + 外層暖黃柔暈）
+            const glowTex = createGlowTexture('rgba(254, 249, 195, 0.92)', 'rgba(250, 204, 21, 0.34)');
+            const haloMat = new THREE.SpriteMaterial({
+                map: glowTex,
+                color: 0xfacc15,
+                transparent: true,
+                opacity: 0.56,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            starTopperHalo = new THREE.Sprite(haloMat);
+            starTopperHalo.scale.set(4.5, 4.5, 1);
+            starTopperGroup.add(starTopperHalo);
+
+            treeGroup.add(starTopperGroup);
+        }
+
+        /**
+         * 建立圍繞聖誕樹緩緩旋轉上升的金色星塵微粒
+         */
+        function createAmbientStardust() {
+            const count = 420;
+            const pos = new Float32Array(count * 3);
+            const phases = new Float32Array(count);
+            const sizes = new Float32Array(count);
+
+            for (let i = 0; i < count; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const radius = 1.5 + Math.random() * 11.5;
+                pos[i * 3] = Math.cos(angle) * radius;
+                pos[i * 3 + 1] = -9 + Math.random() * 21;
+                pos[i * 3 + 2] = Math.sin(angle) * radius;
+
+                phases[i] = Math.random() * Math.PI * 2;
+                sizes[i] = 1.0 + Math.random() * 1.8;
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+            geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+
+            ambientDustMaterial = new THREE.ShaderMaterial({
+                uniforms: {
+                    uTime: { value: 0 },
+                    uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) }
+                },
+                vertexShader: `
+                    attribute float aPhase;
+                    attribute float aSize;
+                    uniform float uTime;
+                    uniform float uPixelRatio;
+                    varying float vAlpha;
+
+                    void main() {
+                        vec3 p = position;
+                        // 緩慢螺旋上升循環
+                        float yCycle = mod(p.y + uTime * 0.75 + 9.0, 21.0) - 9.0;
+                        float angle = uTime * 0.35 + aPhase;
+                        float r = length(p.xz);
+                        p.x = cos(angle) * r;
+                        p.z = sin(angle) * r;
+                        p.y = yCycle;
+
+                        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+                        float dist = max(-mvPosition.z, 1.0);
+                        float heightFade = smoothstep(-9.0, -5.0, p.y) * smoothstep(12.0, 7.0, p.y);
+                        vAlpha = heightFade * (0.45 + 0.45 * sin(uTime * 2.5 + aPhase));
+
+                        gl_PointSize = clamp((aSize * 32.0 * uPixelRatio) / dist, 1.0, 12.0);
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    varying float vAlpha;
+                    void main() {
+                        vec2 uv = gl_PointCoord - 0.5;
+                        float r = length(uv) * 2.0;
+                        if (r > 1.0) discard;
+                        float soft = pow(max(0.0, 1.0 - r), 2.0);
+                        gl_FragColor = vec4(vec3(1.0, 0.92, 0.65), soft * vAlpha);
+                    }
+                `,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+
+            ambientDustPoints = new THREE.Points(geo, ambientDustMaterial);
+            treeGroup.add(ambientDustPoints);
+        }
+
+        /**
+         * 滑鼠、觸控手勢與滾輪互動控制（具備極致順暢的慣性阻尼）
+         */
+        function setupInteractionEvents(container) {
+            const onPointerDown = (x, y) => {
+                cameraState.isDragging = true;
+                cameraState.prevX = x;
+                cameraState.prevY = y;
+                cameraState.velocityYaw = 0;
+                cameraState.velocityPitch = 0;
+            };
+
+            const onPointerMove = (x, y) => {
+                cameraState.mouseNormX = (x / window.innerWidth) * 2 - 1;
+                cameraState.mouseNormY = -(y / window.innerHeight) * 2 + 1;
+
+                pointer.x = cameraState.mouseNormX;
+                pointer.y = cameraState.mouseNormY;
+
+                if (cameraState.isDragging) {
+                    const deltaX = x - cameraState.prevX;
+                    const deltaY = y - cameraState.prevY;
+                    cameraState.prevX = x;
+                    cameraState.prevY = y;
+
+                    const sensitivity = 0.0048;
+                    cameraState.velocityYaw = -deltaX * sensitivity;
+                    cameraState.velocityPitch = deltaY * sensitivity;
+
+                    cameraState.targetYaw += cameraState.velocityYaw;
+                    cameraState.targetPitch = THREE.MathUtils.clamp(
+                        cameraState.targetPitch + cameraState.velocityPitch,
+                        -Math.PI * 0.42,
+                        Math.PI * 0.42
+                    );
+                }
+            };
+
+            const onPointerUp = () => {
+                cameraState.isDragging = false;
+            };
+
+            // 滑鼠事件
+            container.addEventListener('mousedown', (e) => {
+                if (e.button == 0) onPointerDown(e.clientX, e.clientY);
+            });
+            window.addEventListener('mousemove', (e) => onPointerMove(e.clientX, e.clientY));
+            window.addEventListener('mouseup', () => onPointerUp());
+
+            // 滾輪縮放
+            container.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                const zoomStep = e.deltaY * 0.025;
+                cameraState.targetDistance = THREE.MathUtils.clamp(
+                    cameraState.targetDistance + zoomStep,
+                    cameraState.minDistance,
+                    cameraState.maxDistance
+                );
+            }, { passive: false });
+
+            // 觸控支援（單指環繞 + 雙指縮放）
+            container.addEventListener('touchstart', (e) => {
+                if (e.touches.length == 1) {
+                    onPointerDown(e.touches[0].clientX, e.touches[0].clientY);
+                } else if (e.touches.length == 2) {
+                    cameraState.isDragging = false;
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    cameraState.pinchStartDist = Math.hypot(dx, dy);
+                    cameraState.pinchStartZoom = cameraState.targetDistance;
+                }
+            }, { passive: true });
+
+            container.addEventListener('touchmove', (e) => {
+                if (e.touches.length == 1) {
+                    onPointerMove(e.touches[0].clientX, e.touches[0].clientY);
+                } else if (e.touches.length == 2) {
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    const currentDist = Math.hypot(dx, dy);
+                    if (cameraState.pinchStartDist > 0) {
+                        const scale = cameraState.pinchStartDist / currentDist;
+                        cameraState.targetDistance = THREE.MathUtils.clamp(
+                            cameraState.pinchStartZoom * scale,
+                            cameraState.minDistance,
+                            cameraState.maxDistance
+                        );
+                    }
+                }
+            }, { passive: true });
+
+            container.addEventListener('touchend', () => {
+                onPointerUp();
+                cameraState.pinchStartDist = 0;
+            });
+
+            // 視窗尺寸自適應
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                const pr = Math.min(window.devicePixelRatio, 2);
+                renderer.setPixelRatio(pr);
+                if (starMaterial) starMaterial.uniforms.uPixelRatio.value = pr;
+                if (tokyoBayMaterial) tokyoBayMaterial.uniforms.uPixelRatio.value = pr;
+                if (globalSnowMaterial) globalSnowMaterial.uniforms.uPixelRatio.value = pr;
+                if (treeMaterial) treeMaterial.uniforms.uPixelRatio.value = pr;
+                if (giftsMaterial) giftsMaterial.uniforms.uPixelRatio.value = pr;
+                if (starTopperMaterial) starTopperMaterial.uniforms.uPixelRatio.value = pr;
+                if (ambientDustMaterial) ambientDustMaterial.uniforms.uPixelRatio.value = pr;
+            });
+        }
+
+        /**
+         * 綁定極簡毛玻璃控制面板 UI 互動邏輯
+         */
+        function setupUIEvents() {
+            const panel = document.getElementById('control-panel');
+            const btnTogglePanel = document.getElementById('btn-toggle-panel');
+            const togglePanelText = document.getElementById('toggle-panel-text');
+            let isPanelOpen = false;
+
+            btnTogglePanel.addEventListener('click', () => {
+                isPanelOpen = !isPanelOpen;
+                if (isPanelOpen) {
+                    panel.classList.remove('hud-hidden');
+                    togglePanelText.textContent = '收合';
+                } else {
+                    panel.classList.add('hud-hidden');
+                    togglePanelText.textContent = '控制台';
+                }
+            });
+
+            // 聖誕八音盒音樂開關與音量滑桿
+            document.getElementById('btn-music-toggle').addEventListener('click', () => {
+                toggleChristmasMusic();
+            });
+
+            const sliderVolume = document.getElementById('slider-volume');
+            const valVolume = document.getElementById('val-volume');
+            sliderVolume.addEventListener('input', (e) => {
+                const v = parseFloat(e.target.value);
+                valVolume.textContent = `${Math.round(v * 100)}%`;
+                updateMusicVolume(v);
+                if (v > 0 && !CONFIG.musicPlaying) {
+                    toggleChristmasMusic(true);
+                }
+            });
+
+            // 純淨模式切換
+            const btnZenMode = document.getElementById('btn-zen-mode');
+            const iconEyeOpen = document.getElementById('icon-eye-open');
+            const iconEyeClosed = document.getElementById('icon-eye-closed');
+            const brandHeader = document.getElementById('brand-header');
+            const merryBanner = document.getElementById('merry-christmas-banner');
+            const btnFullscreen = document.getElementById('btn-fullscreen');
+            const btnMusicToggle = document.getElementById('btn-music-toggle');
+
+            btnZenMode.addEventListener('click', () => {
+                CONFIG.zenMode = !CONFIG.zenMode;
+                if (CONFIG.zenMode) {
+                    iconEyeOpen.classList.add('hidden');
+                    iconEyeClosed.classList.remove('hidden');
+                    brandHeader.classList.add('hud-hidden');
+                    merryBanner.classList.add('hud-hidden');
+                    btnFullscreen.classList.add('hud-hidden');
+                    btnMusicToggle.classList.add('hud-hidden');
+                    btnTogglePanel.classList.add('hud-hidden');
+                    panel.classList.add('hud-hidden');
+                    isPanelOpen = false;
+                    togglePanelText.textContent = '控制台';
+                    showToast('已進入純淨無干擾模式 · 點擊右上角眼睛圖示恢復');
+                } else {
+                    iconEyeClosed.classList.add('hidden');
+                    iconEyeOpen.classList.remove('hidden');
+                    brandHeader.classList.remove('hud-hidden');
+                    merryBanner.classList.remove('hud-hidden');
+                    btnFullscreen.classList.remove('hud-hidden');
+                    btnMusicToggle.classList.remove('hud-hidden');
+                    btnTogglePanel.classList.remove('hud-hidden');
+                }
+            });
+
+            // 全螢幕切換
+            const iconExpand = document.getElementById('icon-expand');
+            const iconCompress = document.getElementById('icon-compress');
+            btnFullscreen.addEventListener('click', () => {
+                if (!document.fullscreenElement) {
+                    document.documentElement.requestFullscreen().catch(() => {});
+                } else {
+                    document.exitFullscreen().catch(() => {});
+                }
+            });
+            document.addEventListener('fullscreenchange', () => {
+                const isFS = !!document.fullscreenElement;
+                iconExpand.classList.toggle('hidden', isFS);
+                iconCompress.classList.toggle('hidden', !isFS);
+            });
+
+            // 1. 飛行速度滑桿
+            const sliderSpeed = document.getElementById('slider-speed');
+            const valSpeed = document.getElementById('val-speed');
+            sliderSpeed.addEventListener('input', (e) => {
+                CONFIG.flightSpeed = parseFloat(e.target.value);
+                valSpeed.textContent = `${CONFIG.flightSpeed.toFixed(1)}x`;
+            });
+
+            // 2. 星空密度滑桿
+            const sliderDensity = document.getElementById('slider-density');
+            const valDensity = document.getElementById('val-density');
+            sliderDensity.addEventListener('input', (e) => {
+                CONFIG.starDensity = parseFloat(e.target.value);
+                valDensity.textContent = `${Math.round(CONFIG.starDensity * 100)}%`;
+                if (starMaterial) starMaterial.uniforms.uDensity.value = CONFIG.starDensity;
+            });
+
+            // 3. 飄雪強度滑桿
+            const sliderSnow = document.getElementById('slider-snow');
+            const valSnow = document.getElementById('val-snow');
+            sliderSnow.addEventListener('input', (e) => {
+                CONFIG.snowIntensity = parseFloat(e.target.value);
+                valSnow.textContent = `${Math.round(CONFIG.snowIntensity * 100)}%`;
+                if (globalSnowGeometry) {
+                    globalSnowGeometry.setDrawRange(0, Math.floor(CONFIG.starCount * 0 + CONFIG.snowCount * CONFIG.snowIntensity));
+                }
+            });
+
+            // 4. 聖誕樹顯示開關
+            const toggleTree = document.getElementById('toggle-tree');
+            const treeControlsGroup = document.getElementById('tree-controls-group');
+            toggleTree.addEventListener('change', (e) => {
+                CONFIG.showTree = e.target.checked;
+                treeGroup.visible = CONFIG.showTree;
+                treeControlsGroup.style.opacity = CONFIG.showTree ? '1' : '0.4';
+                treeControlsGroup.style.pointerEvents = CONFIG.showTree ? 'auto' : 'none';
+            });
+
+            // 粒子東京灣背景顯示開關
+            const toggleTokyoBay = document.getElementById('toggle-tokyo-bay');
+            toggleTokyoBay.addEventListener('change', (e) => {
+                CONFIG.showTokyoBay = e.target.checked;
+                if (tokyoBayGroup) tokyoBayGroup.visible = CONFIG.showTokyoBay;
+            });
+
+            // 5. 聖誕樹自轉速度
+            const sliderTreeRot = document.getElementById('slider-tree-rot');
+            const valTreeRot = document.getElementById('val-tree-rot');
+            sliderTreeRot.addEventListener('input', (e) => {
+                CONFIG.treeRotSpeed = parseFloat(e.target.value);
+                valTreeRot.textContent = `${CONFIG.treeRotSpeed.toFixed(1)}x`;
+            });
+
+            // 6. 粒子輝光強度
+            const sliderTreeGlow = document.getElementById('slider-tree-glow');
+            const valTreeGlow = document.getElementById('val-tree-glow');
+            sliderTreeGlow.addEventListener('input', (e) => {
+                CONFIG.treeGlow = parseFloat(e.target.value);
+                valTreeGlow.textContent = `${CONFIG.treeGlow.toFixed(1)}x`;
+                if (treeMaterial) treeMaterial.uniforms.uGlow.value = CONFIG.treeGlow;
+                if (giftsMaterial) giftsMaterial.uniforms.uGlow.value = CONFIG.treeGlow;
+                if (starTopperMaterial) starTopperMaterial.uniforms.uGlow.value = CONFIG.treeGlow;
+            });
+
+            // 7. 自動環繞觀察模式
+            const btnOrbit = document.getElementById('btn-orbit-mode');
+            const orbitDot = document.getElementById('orbit-dot');
+            btnOrbit.addEventListener('click', () => {
+                CONFIG.autoOrbit = !CONFIG.autoOrbit;
+                if (CONFIG.autoOrbit) {
+                    orbitDot.classList.remove('bg-slate-400');
+                    orbitDot.classList.add('bg-emerald-400', 'shadow-[0_0_8px_#34d399]');
+                    btnOrbit.classList.add('border-emerald-400/40', 'bg-emerald-500/15');
+                } else {
+                    orbitDot.classList.add('bg-slate-400');
+                    orbitDot.classList.remove('bg-emerald-400', 'shadow-[0_0_8px_#34d399]');
+                    btnOrbit.classList.remove('border-emerald-400/40', 'bg-emerald-500/15');
+                }
+            });
+
+            // 8. 重置預設值
+            document.getElementById('btn-reset').addEventListener('click', () => {
+                CONFIG.flightSpeed = 1.2;
+                CONFIG.starDensity = 1.0;
+                CONFIG.snowIntensity = 1.0;
+                CONFIG.treeRotSpeed = 1.0;
+                CONFIG.treeGlow = 1.3;
+                CONFIG.autoOrbit = true;
+                CONFIG.showTree = true;
+                CONFIG.showTokyoBay = true;
+
+                sliderSpeed.value = 1.2; valSpeed.textContent = '1.2x';
+                sliderDensity.value = 1.0; valDensity.textContent = '100%';
+                sliderSnow.value = 1.0; valSnow.textContent = '100%';
+                sliderTreeRot.value = 1.0; valTreeRot.textContent = '1.0x';
+                sliderTreeGlow.value = 1.3; valTreeGlow.textContent = '1.3x';
+                toggleTree.checked = true;
+                toggleTokyoBay.checked = true;
+                treeGroup.visible = true;
+                if (tokyoBayGroup) tokyoBayGroup.visible = true;
+                treeControlsGroup.style.opacity = '1';
+                treeControlsGroup.style.pointerEvents = 'auto';
+
+                if (starMaterial) starMaterial.uniforms.uDensity.value = 1.0;
+                if (globalSnowGeometry) globalSnowGeometry.setDrawRange(0, CONFIG.snowCount);
+                if (treeMaterial) treeMaterial.uniforms.uGlow.value = 1.3;
+                if (giftsMaterial) giftsMaterial.uniforms.uGlow.value = 1.3;
+                if (starTopperMaterial) starTopperMaterial.uniforms.uGlow.value = 1.3;
+
+                orbitDot.classList.add('bg-slate-400');
+                orbitDot.classList.remove('bg-emerald-400', 'shadow-[0_0_8px_#34d399]');
+                btnOrbit.classList.remove('border-emerald-400/40', 'bg-emerald-500/15');
+
+                cameraState.targetYaw = 0;
+                cameraState.targetPitch = 0.08;
+                cameraState.targetDistance = 28;
+                showToast('已恢復預設星空與視角配置');
+            });
+        }
+
+        /**
+         * 底部輕量提示氣泡
+         */
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('bottom-toast');
+            toast.firstElementChild.textContent = msg;
+            toast.classList.remove('opacity-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('opacity-0');
+            }, 3400);
+        }
+
+        /**
+         * 核心 60fps+ 動畫與物理阻尼渲染迴圈
+         */
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = Math.min(clock.getDelta(), 0.05);
+            const elapsed = clock.getElapsedTime();
+
+            // 1. 慣性阻尼相機更新（提供如絲般滑順的操控體驗）
+            if (!cameraState.isDragging) {
+                cameraState.targetYaw += cameraState.velocityYaw;
+                cameraState.targetPitch = THREE.MathUtils.clamp(
+                    cameraState.targetPitch + cameraState.velocityPitch,
+                    -Math.PI * 0.42,
+                    Math.PI * 0.42
+                );
+                cameraState.velocityYaw *= 0.92;
+                cameraState.velocityPitch *= 0.92;
+
+                if (CONFIG.autoOrbit) {
+                    cameraState.targetYaw += delta * 0.22;
+                }
+            }
+
+            // 加入微妙的滑鼠視差偏轉
+            const parallaxYaw = -cameraState.mouseNormX * 0.08;
+            const parallaxPitch = cameraState.mouseNormY * 0.06;
+
+            const dampFactor = 1 - Math.exp(-8.5 * delta);
+            cameraState.currentYaw += (cameraState.targetYaw + parallaxYaw - cameraState.currentYaw) * dampFactor;
+            cameraState.currentPitch += (cameraState.targetPitch + parallaxPitch - cameraState.currentPitch) * dampFactor;
+            cameraState.currentDistance += (cameraState.targetDistance - cameraState.currentDistance) * dampFactor;
+
+            // 球面座標轉換計算相機位置
+            const r = cameraState.currentDistance;
+            const cosPitch = Math.cos(cameraState.currentPitch);
+            camera.position.x = r * sinSafe(cameraState.currentYaw) * cosPitch;
+            camera.position.y = r * Math.sin(cameraState.currentPitch) + 0.8;
+            camera.position.z = r * Math.cos(cameraState.currentYaw) * cosPitch;
+            camera.lookAt(0, 0.2, 0);
+
+            // 2. 更新 3D 星空向前飛行推進（純淨閃爍星點，無拉伸線條）
+            if (starPoints && starMaterial) {
+                const posArr = starGeometry.attributes.position.array;
+                const halfDepth = CONFIG.starFieldDepth * 0.5;
+                const zMove = CONFIG.flightSpeed * 26.0 * delta;
+
+                for (let i = 0; i < CONFIG.starCount; i++) {
+                    const idx = i * 3;
+                    let z = posArr[idx + 2] + zMove;
+                    if (z > halfDepth) {
+                        z -= CONFIG.starFieldDepth;
+                    }
+                    posArr[idx + 2] = z;
+                }
+
+                starGeometry.attributes.position.needsUpdate = true;
+                starMaterial.uniforms.uTime.value = elapsed;
+            }
+
+            // 3. 更新全場景 3D 飄雪下落與微風擺動
+            if (globalSnowPoints && globalSnowMaterial && CONFIG.snowIntensity > 0) {
+                const sArr = globalSnowGeometry.attributes.position.array;
+                const activeSnowCount = Math.floor(CONFIG.snowCount * CONFIG.snowIntensity);
+
+                for (let i = 0; i < activeSnowCount; i++) {
+                    const idx = i * 3;
+                    const phase = snowPhases[i];
+                    const fallSpeed = snowVelocities[i];
+
+                    // 輕盈飄落 + 正弦微風水平搖曳
+                    sArr[idx + 1] -= fallSpeed * delta;
+                    sArr[idx] += Math.sin(elapsed * 0.75 + phase) * 0.55 * delta;
+                    sArr[idx + 2] += Math.cos(elapsed * 0.65 + phase * 1.3) * 0.55 * delta;
+
+                    if (sArr[idx + 1] < -55) {
+                        sArr[idx + 1] = 55;
+                    }
+                }
+                globalSnowGeometry.attributes.position.needsUpdate = true;
+                globalSnowMaterial.uniforms.uTime.value = elapsed;
+            }
+
+            // 4. 更新 3D 粒子聖誕樹動畫與指標局部磁場互動
+            if (treeGroup && CONFIG.showTree) {
+                treeGroup.rotation.y += delta * 0.35 * CONFIG.treeRotSpeed;
+
+                if (starTopperGroup) {
+                    starTopperGroup.rotation.y = Math.sin(elapsed * 1.4) * 0.35;
+                    const pulseScale = 1 + Math.sin(elapsed * 3.0) * 0.06;
+                    starTopperHalo.scale.set(4.5 * pulseScale, 4.5 * pulseScale, 1);
+                }
+
+                // 計算滑鼠光線與聖誕樹中央平面的交點，驅動粒子柔和避讓效果
+                raycaster.setFromCamera(pointer, camera);
+                const planeNormal = new THREE.Vector3().subVectors(camera.position, new THREE.Vector3(0, 0, 0)).normalize();
+                const interactPlane = new THREE.Plane(planeNormal, 0);
+                const intersectPt = new THREE.Vector3();
+                if (raycaster.ray.intersectPlane(interactPlane, intersectPt)) {
+                    treeHoverPoint.lerp(intersectPt, 0.25);
+                }
+
+                treeMaterial.uniforms.uTime.value = elapsed;
+                if (giftsMaterial) giftsMaterial.uniforms.uTime.value = elapsed;
+                starTopperMaterial.uniforms.uTime.value = elapsed;
+                ambientDustMaterial.uniforms.uTime.value = elapsed;
+            }
+
+            // 5. 更新背景粒子東京灣海浪波光與燈飾閃爍
+            if (tokyoBayGroup && tokyoBayMaterial && CONFIG.showTokyoBay) {
+                tokyoBayMaterial.uniforms.uTime.value = elapsed;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function sinSafe(v) {
+            return Math.sin(v);
+        }
+
+        // 視窗載入後啟動體驗
+        window.onload = function () {
+            init();
+        };
+    </script>
+</body>
+</html>
