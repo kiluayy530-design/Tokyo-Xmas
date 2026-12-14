@@ -459,8 +459,6 @@
                 wet: 0.42
             }).connect(musicVolumeNode);
             
-            const context = new Tone.Context({ latencyHint: "playback" });
-            Tone.setContext(context);
 
             // 晶瑩八音盒主旋律合成器
             musicSynth = new Tone.PolySynth(Tone.Synth, {
