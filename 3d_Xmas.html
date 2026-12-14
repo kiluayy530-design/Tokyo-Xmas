@@ -462,12 +462,13 @@
 
             // 晶瑩八音盒主旋律合成器
             musicSynth = new Tone.PolySynth(Tone.Synth, {
+                maxPolyphony: 4, // 限制最多同時發出 4 個音，超過會自動釋放最舊的音
                 oscillator: { type: 'sine' },
                 envelope: {
-                    attack: 0.008,
+                    attack: 0.002,
                     decay: 0.9,
                     sustain: 0.08,
-                    release: 1.4
+                    release: 0.3
                 }
             }).connect(reverb);
 
