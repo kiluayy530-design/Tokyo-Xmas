@@ -473,6 +473,7 @@
 
             // 柔和暖音墊和弦伴奏
             padSynth = new Tone.PolySynth(Tone.Synth, {
+                maxPolyphony: 4, // 限制最多同時發出 4 個音，超過會自動釋放最舊的音
                 oscillator: { type: 'triangle' },
                 envelope: {
                     attack: 0.35,
